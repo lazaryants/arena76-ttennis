@@ -1,3 +1,4 @@
+import {tossTime,tossHeight,servePlan,reach} from './shared/serve.mjs';
 (() => {
   'use strict';
 
@@ -33,17 +34,16 @@
   const NET = .1525;
   const BALL_RADIUS = .02;
   const STEP = 1 / 240;
-  const PADDLE_X = .205;
+  const PADDLE_X = reach;
   const PADDLE_Y = .135;
   const PADDLE_HEIGHT = .16;
   const BLADE_TILT = Math.PI / 4;
   const CAMERA_ELEVATION = 65 * Math.PI / 180;
   const SERVE_LINE = HALF_LENGTH + .06;
   const SERVE_SIDE_LIMIT = HALF_WIDTH - .06;
-  const SERVE_TOSS_TIME = .46;
+  const BOT_TOSS_TIME = .46;
   const SERVE_TOSS_START = .13;
-  const SERVE_CONTACT_HEIGHT = .30;
-  const SERVE_TOSS_GRAVITY = 9.81;
+
   const BOUNCE_MARK_TIME = 2 / 3;
   const STROKE_POSE_TIME = .28;
   const POWER_PACE = .61;
@@ -431,10 +431,23 @@
     b.spin = spin;
   }
 
+  function serving() { return ball?.toss && ball.hitter===0; }
+  function serveChoice() {
+    const choice = armedShot ?? mode;
+    return choice==='top' ? 1 : choice==='back' ? -1 : 0;
+  }
+  function serveSpin() {
+    return serveChoice()*rubberTypes[rubberName(0,workingFaceIsRed(player))].grip;
+  }
+  function alignServe() {
+    player.x=clamp(player.x,ball.x-reach,ball.x+reach);
+    player.y=ball.y;
+  }
+  const serveHint='Прицельтесь краем полоски. Колёсико ↑ топспин, ↓ подрезка.';
   let network = null;
   function sendPaddle() {
     if (!network) return;
-    network.send({type:'move',x:player.x,y:player.y,...playerSpin(),power:powerArmed,
+    network.send({type:'move',x:player.x,y:player.y,...(serving() ? {side:0,vertical:serveChoice()} : playerSpin()),power:powerArmed,
       short:rubberName(0,workingFaceIsRed(player))==='short'});
   }
   window.tableMatch = {
@@ -479,6 +492,11 @@
       ball=m.ball && relative(m.ball);
       if (ball) {
         ball.hitter^=seat;
+        if (serving()) {
+          if (!network.tossing) player.x=ball.x;
+          alignServe();
+        }
+        network.tossing=!!serving();
         ball.spin={...ball.spin,side:dir*ball.spin.side};
         ball.shot=describeSpin(ball.spin).color;
       }
@@ -501,7 +519,7 @@
       start.disabled=phase==='live'||m.ready[seat];
       start.textContent=phase==='live'?'В игре':m.ready[seat]?'Ждём соперника':phase==='finished'?'Реванш':server===0?'Подать мяч':'Принять подачу';
       const message=phase==='finished'?(score[0]>score[1]?'Вы выиграли!':'Победил соперник.'):
-        phase==='live'?(ball.toss?'Подброс мяча.':ball.hitter===0?'Мяч у соперника.':ball.bounced?'Отбивайте!':'Дождитесь отскока.'):
+        phase==='live'?(ball.toss?(serving()?serveHint:'Соперник подбрасывает мяч.'):ball.hitter===0?'Мяч у соперника.':ball.bounced?'Отбивайте!':'Дождитесь отскока.'):
         (m.reason+' '+(server===0?'Ваша подача.':'Подаёт соперник.')).trim();
       const prompt=phase==='live'?'':m.ready[seat]?' Ждём соперника.':m.ready[1-seat]?' Соперник готов.':'';
       if (status.textContent!==message+prompt) say(message+prompt);
@@ -557,7 +575,7 @@
     showShot(0, null);
     showShot(1, null);
     planBot();
-    say('Подброс мяча.');
+    say(serving() ? serveHint : 'Подброс мяча.');
     updateButtons();
     canvas.focus({ preventScroll: true });
     requestFrame();
@@ -565,16 +583,29 @@
 
   function updateServeToss(b, dt) {
     const toss = b.toss;
-    toss.elapsed = Math.min(SERVE_TOSS_TIME, toss.elapsed + dt);
-    const t = toss.elapsed;
-    const launchSpeed = (SERVE_CONTACT_HEIGHT - SERVE_TOSS_START) / SERVE_TOSS_TIME
-      + SERVE_TOSS_GRAVITY * SERVE_TOSS_TIME / 2;
-    b.z = SERVE_TOSS_START + launchSpeed * t - SERVE_TOSS_GRAVITY * t ** 2 / 2;
-    if (t < SERVE_TOSS_TIME) return;
-
-    b.toss = null;
-    aim(b, toss.firstX, signOf(b.hitter) * .66, .32, b.spin);
-    paddles[b.hitter].stroke = { pitch: 0, time: clock, x: b.x, y: b.y };
+    const duration=b.hitter===0 ? tossTime : BOT_TOSS_TIME;
+    toss.elapsed=Math.min(duration,toss.elapsed+dt);
+    b.z=tossHeight(toss.elapsed,duration);
+    if (toss.elapsed<duration) return;
+    b.toss=null;
+    if (b.hitter===0) {
+      const vertical=serveSpin();
+      const plan=servePlan(b.x,player.x,vertical,doubles);
+      b.serveTarget=plan.target;
+      b.depth=plan.depth;
+      b.duration=plan.duration;
+      toss.firstX=plan.firstX;
+      b.spin={side:0,vertical};
+      b.shot=describeSpin(b.spin).color;
+      player.stroke={time:clock,pitch:vertical,edge:plan.edge,x:player.x,y:b.y};
+      showShot(0,describeSpin(b.spin),plan.edge);
+      clearQueuedShot();
+      lastMotion=-Infinity;
+      lastPointer=null;
+    } else {
+      paddles[b.hitter].stroke={pitch:0,time:clock,x:b.x,y:b.y};
+    }
+    aim(b,toss.firstX,signOf(b.hitter)*.66,.32,b.spin,{gravity:6.7});
     impactSound('racket', 2.5);
     say(doubles ? 'Подача по диагонали. Дождитесь отскока на стороне принимающего.'
       : server === 0 ? 'Ваша подача.' : 'Подача компьютера. Дождитесь отскока на своей половине.');
@@ -669,7 +700,7 @@
     if (b.serveStage === 1) {
       if (!onTable || thisSide !== hitterTeam || !legalServeHalf) return endPoint(receiverTeam, 'Ошибка на подаче.');
       b.serveStage = 2;
-      aim(b, b.serveTarget, -signOf(b.hitter) * 1.01, .89, { side: 0, vertical: 0 });
+      aim(b, b.serveTarget, -signOf(b.hitter) * (b.depth ?? 1.01), b.duration ?? .89, b.spin, {gravity:6.7});
       return;
     }
     if (b.bounced) return endPoint(hitterTeam, onTable ? 'Два отскока.' : 'Мяч не вернули.');
@@ -774,6 +805,12 @@
   }
 
   function movePlayer(x, y, vx, vy = 0, sweep = false) {
+    if (serving()) {
+      player.x=x;
+      alignServe();
+      player.vx=player.vy=0;
+      return;
+    }
     const oldX = player.x;
     const oldY = player.y;
     player.x = clamp(x, -1.17, 1.17);
@@ -1152,13 +1189,13 @@
     const toss = ball?.hitter === id ? ball.toss : null;
     const pose = strokePose(paddle);
     const pitch = visiblePitch(id);
-    const backswing = toss ? .10 * Math.sin(Math.PI * toss.elapsed / SERVE_TOSS_TIME) : 0;
+    const backswing = toss ? .10 * Math.sin(Math.PI * toss.elapsed / (id===0 || network ? tossTime : BOT_TOSS_TIME)) : 0;
     const contact = paddle.stroke?.contact;
     const swingDepth = signOf(id) * (backswing - (contact ? 0 : .08 * pose));
     const strikeX = contact?.x ?? paddle.stroke?.x ?? paddle.x;
     const contactPlane = contact ? bladePlane(id, paddle.stroke.pitch) : null;
     const strikeY = contact ? contact.y - contactPlane.ny * BALL_RADIUS : paddle.stroke?.y ?? paddle.y;
-    const paddleX = toss ? ball.x : paddle.x + (strikeX - paddle.x) * pose;
+    const paddleX = toss ? paddle.x : paddle.x + (strikeX - paddle.x) * pose;
     const paddleY = toss ? ball.y : paddle.y + (strikeY - paddle.y) * pose;
     const contactHeight = contact ? contact.z - contactPlane.nz * BALL_RADIUS : PADDLE_HEIGHT + .045;
     const paddleHeight = PADDLE_HEIGHT + (contactHeight - PADDLE_HEIGHT) * pose;
@@ -1197,7 +1234,27 @@
     if (!ball) return;
     const color = ballColors[ball.shot] ?? ballColors.flat;
     const [sx, sy] = project(ball.x, ball.y);
-    const [x, y] = project(ball.x, ball.y, ball.z);
+    const [x, rawY] = project(ball.x, ball.y, ball.z);
+    // Keep the far toss inside the short area behind the far baseline.
+    const y = ball.toss && ball.y<0 ? sy-ball.z*Math.min(143,(sy-12)/1.12) : rawY;
+    if (serving()) {
+      const plan=servePlan(ball.x,player.x,serveSpin(),doubles);
+      const [tx,ty]=project(plan.target,-plan.depth);
+      const [,py]=project(ball.x,ball.y,PADDLE_HEIGHT);
+      ctx.save();
+      ctx.setLineDash([4,4]);
+      ctx.strokeStyle='#e1ffae';
+      ctx.lineWidth=2;
+      ctx.beginPath();
+      ctx.moveTo(x,y);
+      ctx.lineTo(x,py);
+      ctx.stroke();
+      ellipse(tx,ty,15,9,'#ccff8433','#e1ffae',2);
+      ctx.setLineDash([]);
+      ellipse(tx,ty,3,3,'#fff');
+      ellipse(x,py,5,5,'#ffdc48','#081826',2);
+      ctx.restore();
+    }
     const radius = Math.max(5, scaleAt(ball.y) * .028);
     const height = clamp(ball.z - BALL_RADIUS, 0, .55);
     const shadowRadius = radius * (1 + height);
@@ -1340,7 +1397,7 @@
   }, { capture: true, passive: true });
 
   function mouseAction(event) {
-    if (event.button !== 0 || phase === 'paused') return;
+    if (event.button !== 0 || phase === 'paused' || serving()) return;
     if (phase === 'live') {
       powerArmed = !powerArmed;
       showQueuedShot();
@@ -1395,10 +1452,12 @@
     if (event.pointerType === 'mouse') lastPointer = null;
   });
 
-  canvas.addEventListener('wheel', event => {
-    if (phase !== 'live' || mode !== 'auto' || !event.deltaY || event.ctrlKey) return;
+  window.addEventListener('wheel', event => {
+    if (phase !== 'live' || !event.deltaY || event.ctrlKey) return;
+    if (!serving() && (event.target !== canvas || mode !== 'auto')) return;
     event.preventDefault();
     armShot(event.deltaY < 0 ? 'top' : 'back');
+    if (serving()) sendPaddle();
   }, { passive: false });
 
   canvas.addEventListener('keydown', event => {

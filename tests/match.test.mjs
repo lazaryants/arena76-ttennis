@@ -61,13 +61,40 @@ test('mirrored input, power and spin on a return',()=>{
   assert.deepEqual(m.ball.spin,{vertical:-1,side:-.5});
 });
 
-test('return reports the signed contact offset used to aim, serve has no offset',()=>{
+test('return reports the signed contact offset used to aim, centered serve has zero offset',()=>{
   const m=newMatch();
   move(m,1,.1025);
   ready(m,0); ready(m,1);
   run(m,()=>m.ball?.hitter===1);
   const hits=m.events.filter(e=>e.kind==='racket');
-  assert.equal(hits[0].edge,undefined);
+  assert.equal(hits[0].edge,0);
   assert.equal(hits[1].edge,.5);
   assert.ok(m.ball.vx>0);
+});
+
+test('either server can aim both edges and change spin late in the toss',()=>{
+  for (const seat of [0,1]) for (const edge of [-1,0,1]) for (const spin of [-1,0,1]) {
+    const m=newMatch(), dir=seat===0?1:-1;
+    m.server=seat;
+    move(m,seat,.25);
+    move(m,1-seat,1.1);
+    ready(m,0); ready(m,1);
+    for (let i=0;i<90;i++) step(m,1/120);
+    assert.ok(m.ball.z>1);
+    for (let i=0;i<75;i++) step(m,1/120);
+    assert.ok(m.ball.toss);
+    move(m,seat,.25-edge*.4,{vertical:spin,side:1});
+    assert.equal(m.ball.x,dir*.25);
+    run(m,()=>!m.ball.toss);
+    assert.ok(Math.abs(m.events[0].edge-dir*edge)<1e-8);
+    assert.equal(m.ball.spin.vertical,spin);
+    assert.equal(m.ball.spin.side,0);
+    run(m,()=>m.ball?.bounced || !m.ball);
+    assert.ok(m.ball?.bounced);
+    const marks=m.events.filter(e=>e.kind==='table');
+    assert.equal(marks.length,2);
+    assert.ok(marks[0].y*dir>0 && marks[1].y*dir<0);
+    assert.ok(Math.abs(marks[1].x-dir*edge*.68)<.02);
+    assert.ok(Math.abs(marks[1].y+dir*(1.01+.14*spin))<.03);
+  }
 });

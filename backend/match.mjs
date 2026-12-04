@@ -1,3 +1,4 @@
+import {tossTime,tossHeight,servePlan,reach} from '../frontend/shared/serve.mjs';
 import { orientMotion } from '../frontend/shared/court.mjs';
 
 const sign = i => i === 0 ? 1 : -1;
@@ -17,6 +18,7 @@ export function input(m, i, msg) {
     if (!m.ready.every(Boolean)) return;
     if (m.phase === 'finished') Object.assign(m,newMatch(),{ready:[true,true]});
     const h = m.server, x = clip(m.paddles[h].x,-.70,.70);
+    Object.assign(m.paddles[h],{x,y:sign(h)*1.43});
     m.phase = 'live';
     m.reason = '';
     m.ball = { x,y:sign(h)*1.43,z:.13,hitter:h,serveStage:1,toss:{elapsed:0},
@@ -29,6 +31,10 @@ export function input(m, i, msg) {
   Object.assign(p,orientMotion({x:clip(msg.x,-1.17,1.17),y:clip(msg.y,.18,2.25)},i),
     {side:sign(i)*clip(msg.side,-1,1),vertical:clip(msg.vertical,-1,1),
       power:msg.power === true,short:msg.short === true});
+  if (m.ball?.toss && i===m.server) {
+    p.x=clip(p.x,m.ball.x-reach,m.ball.x+reach);
+    p.y=m.ball.y;
+  }
   contact(m,i,old);
 }
 
@@ -82,13 +88,17 @@ export function step(m,dt) {
   if (!b) return;
   const h=b.hitter, r=1-h;
   if (b.toss) {
-    const t=b.toss.elapsed=Math.min(.46,b.toss.elapsed+dt);
-    b.z=.13+.17*t/.46+4.905*t*(.46-t);
-    if (t<.46) return;
+    const t=b.toss.elapsed=Math.min(tossTime,b.toss.elapsed+dt);
+    b.z=tossHeight(t);
+    if (t<tossTime) return;
     b.toss=null;
-    b.target=-.6*b.x;
-    aim(b,.2*b.x,sign(h)*.66,.32);
-    m.events.push({kind:'racket',i:h,x:b.x,y:b.y,z:b.z,side:0,vertical:0});
+    const p=m.paddles[h], vertical=p.vertical*(p.short ? .53 : 1);
+    const plan=servePlan(b.x,p.x,vertical);
+    b.target=plan.target;
+    b.depth=plan.depth;
+    b.duration=plan.duration;
+    aim(b,plan.firstX,sign(h)*.66,.32,0,vertical);
+    m.events.push({kind:'racket',i:h,x:b.x,y:b.y,z:b.z,side:0,vertical,edge:plan.edge});
     return;
   }
   const prev=b.y;
@@ -110,7 +120,7 @@ export function step(m,dt) {
     if (!valid || (b.y*sign(h)>0)!==(b.serveStage===1)) return point(m,r,'Аут.');
     if (b.serveStage===1) {
       b.serveStage=2;
-      aim(b,b.target,-sign(h)*1.01,.89);
+      aim(b,b.target,-sign(h)*b.depth,b.duration,0,b.spin.vertical);
       return;
     }
     if (b.serveStage===2 && b.netTouched) return point(m,null,'Касание сетки. Переподача.');
