@@ -404,7 +404,93 @@
     b.spin = spin;
   }
 
+  let network = null;
+  function sendPaddle() {
+    if (!network) return;
+    network.send({type:'move',x:player.x,y:player.y,...playerSpin(),power:powerArmed,
+      short:rubberName(0,workingFaceIsRed(player))==='short'});
+  }
+  window.tableMatch = {
+    end() {
+      if (!network) return;
+      clearInterval(network.timer);
+      network = null;
+      difficulty.disabled = byId('reset').disabled = false;
+      byId('bot-team').textContent = 'Компьютер';
+      reset();
+      say('Соперник отключился. Доступна игра с компьютером.');
+    },
+    applyState({seat,match:m},send) {
+      if (!network) {
+        doubles=false;
+        format.value='singles';
+        turn.hidden=byId('doubles-help').hidden=true;
+        byId('player-team').textContent='Вы';
+        byId('bot-team').textContent='Соперник';
+        reset();
+        network={send,timer:setInterval(sendPaddle,25)};
+        format.disabled=difficulty.disabled=byId('reset').disabled=pause.disabled=true;
+        sendPaddle();
+      }
+      const dir=seat ? -1 : 1;
+      const relative = obj => ({...obj,x:obj.x*dir,y:obj.y*dir});
+      const other=m.paddles[1-seat];
+      paddles[1].x=dir*other.x;
+      paddles[1].y=dir*other.y;
+      server=m.server^seat;
+      score=[m.score[seat],m.score[1-seat]];
+      if (phase!==m.phase) {
+        clearQueuedShot();
+        trail=[];
+        if (m.phase==='live') {
+          marks=[];
+          showShot(0,null);
+          showShot(1,null);
+        }
+      }
+      phase=m.phase;
+      ball=m.ball && relative(m.ball);
+      if (ball) {
+        ball.hitter^=seat;
+        ball.spin={...ball.spin,side:dir*ball.spin.side};
+        ball.shot=describeSpin(ball.spin).color;
+      }
+      for (const e of m.events) {
+        if (e.kind==='table') {
+          marks.push({...relative(e),born:clock});
+          if (e.valid) impactSound('table',3);
+        } else {
+          const who=e.i^seat;
+          if (who===0) clearQueuedShot();
+          paddles[who].stroke={time:clock,pitch:e.vertical,contact:relative(e),red:workingFaceIsRed(paddles[who])};
+          showShot(who,describeSpin({side:e.side*dir,vertical:e.vertical}));
+          trail=[];
+          impactSound('racket',ball?.powerful?6:3);
+        }
+      }
+      updateScore();
+      byId('bot-shot-name').textContent='Удар соперника';
+      start.disabled=phase==='live'||m.ready[seat];
+      start.textContent=phase==='live'?'В игре':m.ready[seat]?'Ждём соперника':phase==='finished'?'Реванш':server===0?'Подать мяч':'Принять подачу';
+      const message=phase==='finished'?(score[0]>score[1]?'Вы выиграли!':'Победил соперник.'):
+        phase==='live'?(ball.toss?'Подброс мяча.':ball.hitter===0?'Мяч у соперника.':ball.bounced?'Отбивайте!':'Дождитесь отскока.'):
+        (m.reason+' '+(server===0?'Ваша подача.':'Подаёт соперник.')).trim();
+      const prompt=phase==='live'?'':m.ready[seat]?' Ждём соперника.':m.ready[1-seat]?' Соперник готов.':'';
+      if (status.textContent!==message+prompt) say(message+prompt);
+      requestFrame();
+    }
+  };
+
   function serve(fromMouse = false) {
+    if (network) {
+      if (phase!=='live' && !start.disabled) {
+        unlockSound();
+        sendPaddle();
+        network.send({type:'ready'});
+        canvas.focus({preventScroll:true});
+      }
+      return;
+    }
     if (phase === 'finished') {
       reset();
       return;
@@ -612,7 +698,7 @@
     if (arrowX || arrowY) {
       movePlayer(player.x + arrowX * dt * 1.9, player.y + arrowY * dt * 2.3, arrowX * 1.9, arrowY * 2.3);
     }
-    if (!ball) return;
+    if (network || !ball) return;
     const b = ball;
     if (b.toss) {
       updateServeToss(b, dt);
@@ -671,7 +757,7 @@
       gesture = { vx, vy };
     }
 
-    if (!sweep || phase !== 'live' || !ball?.bounced || nextHitter(ball.hitter) !== 0 || ball.y < 0 || ball.z > .44) return;
+    if (network || !sweep || phase !== 'live' || !ball?.bounced || nextHitter(ball.hitter) !== 0 || ball.y < 0 || ball.z > .44) return;
     const dx = (player.x - oldX) / PADDLE_X;
     const dy = (player.y - oldY) / PADDLE_Y;
     const bx = (ball.x - oldX) / PADDLE_X;
@@ -1260,6 +1346,7 @@
   canvas.addEventListener('blur', () => keys.clear());
 
   function togglePause() {
+    if (network) return;
     if (phase === 'live') {
       phase = 'paused';
       say('Пауза.');

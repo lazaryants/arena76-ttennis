@@ -200,3 +200,5 @@ html.tt-expanded, html.tt-expanded body { overflow: hidden; overscroll-behavior:
 .lobby p {font-size:.9rem;color:var(--muted);margin:.6rem 0}
 #roomState {display:inline-block;margin:.4rem}
 #inviteLink {width:100%;padding:.5rem;margin-top:.5rem}
+.lobby button {width:auto;margin-right:.45rem}
+.lobby summary::marker {color:var(--lime)}

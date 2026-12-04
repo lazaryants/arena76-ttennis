@@ -23,7 +23,12 @@ test('dev files and two-player room lifecycle', async t => {
     await once(c,'open');
     return c;
   }
-  const next = async c => JSON.parse((await once(c,'message'))[0].toString());
+  const next = async c => {
+    for (;;) {
+      const data = JSON.parse((await once(c,'message'))[0].toString());
+      if (!data.match) return data;
+    }
+  };
   const [a,b,c] = await Promise.all([connect(),connect(),connect()]);
   a.send('ping');
   assert.equal((await next(a)).pong,true);

@@ -8,6 +8,11 @@
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = new WebSocket(url);
   let sent, timer;
+  const leave = document.querySelector('#leaveRoom');
+  leave.onclick = () => location.replace(location.pathname + '?local=1');
+  function send(message) {
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  }
   function ping() {
     sent = performance.now();
     socket.send('ping');
@@ -30,6 +35,10 @@
   };
   socket.onmessage = event => {
     const data = JSON.parse(event.data);
+    if (data.match) {
+      window.tableMatch.applyState(data,send);
+      return;
+    }
     if (data.pong) {
       latency.textContent = Math.round(performance.now() - sent) + ' мс';
       return;
@@ -39,14 +48,17 @@
       action.disabled = false;
       return;
     }
+    leave.hidden = false;
+    if (data.players === 1) window.tableMatch.end();
     link.value = location.origin + location.pathname + '#room=' + data.id;
     link.hidden = false;
     action.disabled = false;
     action.textContent = 'Копировать ссылку';
-    state.textContent = data.players === 2 ? 'Оба игрока на связи' : 'Ждём второго игрока';
+    state.textContent = data.players === 2 ? 'Соперник подключён · матч до 11' : 'Ждём второго игрока';
   };
   socket.onclose = () => {
     clearInterval(timer);
+    window.tableMatch.end();
     latency.textContent = 'Нет связи';
     state.textContent = 'Обновите страницу для повторного подключения';
     action.disabled = true;

@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import {newMatch, input, step} from './match.mjs';
 import { WebSocketServer } from 'ws';
 
 export function createGameServer(origin = 'https://ttennis.arena76.top') {
@@ -19,6 +20,27 @@ export function createGameServer(origin = 'https://ttennis.arena76.top') {
   });
   const wss = new WebSocketServer({noServer:true, maxPayload:512});
   const rooms = new Map();
+  function startRoom(room) {
+    const match = room.match = newMatch();
+    const peers = [...room];
+    let last = performance.now(), carry = 0;
+    peers.forEach((peer,seat) => { peer.seat=seat; });
+    room.timer = setInterval(() => {
+      const now=performance.now();
+      carry+=Math.min(.1,(now-last)/1000);
+      last=now;
+      while (carry>=1/120) {
+        step(match,1/120);
+        carry-=1/120;
+      }
+      peers.forEach((peer,seat) => {
+        if (peer.readyState !== 1) return;
+        if (peer.bufferedAmount>128*1024) return peer.terminate();
+        peer.send(JSON.stringify({seat,match}));
+      });
+      match.events.length=0;
+    }, 1000/40);
+  }
   server.on('upgrade', (req,socket,head) => {
     if (req.url !== '/dev/ws' || req.headers.origin !== origin || wss.clients.size >= 128)
       return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
@@ -29,10 +51,17 @@ export function createGameServer(origin = 'https://ttennis.arena76.top') {
       ws.on('error', () => ws.terminate());
       ws.on('message', (data,binary) => {
         if (Date.now()-since > 1000) { since=Date.now(); count=0; }
-        if (binary || ++count > 12) return ws.close(1008);
+        if (binary || ++count > 100) return ws.close(1008);
         const message = data.toString();
         if (message === 'ping') return send({pong:true});
-        if (id) return;
+        if (id) {
+          const match=rooms.get(id)?.match;
+          if (!match) return;
+          let msg;
+          try { msg=JSON.parse(message); } catch { return; }
+          input(match,ws.seat,msg);
+          return;
+        }
         if (message === 'create') {
           id = randomBytes(12).toString('hex');
           rooms.set(id,new Set([ws]));
@@ -41,12 +70,15 @@ export function createGameServer(origin = 'https://ttennis.arena76.top') {
           if (!room || room.size >= 2) return send({error:room ? 'full' : 'missing'});
           id = message;
           room.add(ws);
+          startRoom(room);
         }
         notify(rooms.get(id));
       });
       ws.on('close', () => {
         const room = rooms.get(id);
         if (!room) return;
+        clearInterval(room.timer);
+        room.match=null;
         room.delete(ws);
         if (!room.size) rooms.delete(id);
         else notify(room);
