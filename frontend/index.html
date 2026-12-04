@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111a24">
   <meta name="description" content="Настольный теннис против компьютера. Партия до 11 очков, удары с вращением и правила на русском.">
-  <title>Настольный теннис — Arena 76</title>
+  <title>DEV · Настольный теннис — Arena 76</title>
   <link rel="stylesheet" href="./style.css?v=12">
   <script defer src="./game.js?v=16"></script>
+  <script defer src="./lobby.js"></script>
 </head>
 <body>
   <header class="header">
@@ -20,6 +21,13 @@
   </header>
   <main class="wrap">
     <section id="play" aria-labelledby="title">
+      <details class="lobby" open>
+        <summary>DEV · Проверка связи 1×1 · <span id="latency">Подключение…</span></summary>
+        <p>Комната проверяет связь двух игроков. Игра за столом пока идёт против компьютера.</p>
+        <button id="roomAction" disabled>Создать комнату</button>
+        <span id="roomState" role="status"></span>
+        <input id="inviteLink" aria-label="Ссылка для второго игрока" readonly hidden>
+      </details>
       <div class="intro">
         <div><h1 id="title">Настольный теннис<span>.</span></h1>
           <p>Одиночная или парная игра против компьютера. Партия до 11 очков.</p></div>

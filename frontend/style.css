@@ -195,3 +195,8 @@ html.tt-expanded, html.tt-expanded body { overflow: hidden; overscroll-behavior:
   .arena.is-immersive .shot { padding-block: .2rem }
   .arena.is-immersive #status { min-height: 2.4rem; padding-block: .3rem }
 }
+.lobby {margin-top:1rem;padding:.85rem 1rem;border:1px solid var(--line);border-radius:12px}
+.lobby summary {color:var(--lime);cursor:pointer;font-weight:700}
+.lobby p {font-size:.9rem;color:var(--muted);margin:.6rem 0}
+#roomState {display:inline-block;margin:.4rem}
+#inviteLink {width:100%;padding:.5rem;margin-top:.5rem}
