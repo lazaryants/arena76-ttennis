@@ -41,7 +41,7 @@ export function input(m, i, msg) {
 function aim(b,x,y,t,side=0,vertical=0,g=6.7) {
   b.ax = side*1.8;
   b.gravity = g;
-  b.vx = (x-b.x)/t - b.ax*t*.33;
+  b.vx = (x-b.x)/t - b.ax*t*(b.serveStage ? .5 : .33);
   b.vy = (y-b.y)/t;
   b.vz = (radius-b.z)/t + g*t/2;
   b.spin = {side,vertical};
@@ -88,17 +88,18 @@ export function step(m,dt) {
   if (!b) return;
   const h=b.hitter, r=1-h;
   if (b.toss) {
-    const t=b.toss.elapsed=Math.min(tossTime,b.toss.elapsed+dt);
+    const t=b.toss.elapsed=Math.min(tossTime,b.toss.elapsed+dt+1e-12);
     b.z=tossHeight(t);
     if (t<tossTime) return;
     b.toss=null;
-    const p=m.paddles[h], vertical=p.vertical*(p.short ? .53 : 1);
+    const p=m.paddles[h], grip=p.short ? .53 : 1;
+    const vertical=p.vertical*grip, side=p.side*grip;
     const plan=servePlan(b.x,p.x,vertical);
     b.target=plan.target;
     b.depth=plan.depth;
     b.duration=plan.duration;
-    aim(b,plan.firstX,sign(h)*.66,.32,0,vertical);
-    m.events.push({kind:'racket',i:h,x:b.x,y:b.y,z:b.z,side:0,vertical,edge:plan.edge});
+    aim(b,plan.firstX,sign(h)*.66,.32,side,vertical);
+    m.events.push({kind:'racket',i:h,x:b.x,y:b.y,z:b.z,side,vertical,edge:plan.edge});
     return;
   }
   const prev=b.y;
@@ -120,7 +121,7 @@ export function step(m,dt) {
     if (!valid || (b.y*sign(h)>0)!==(b.serveStage===1)) return point(m,r,'Аут.');
     if (b.serveStage===1) {
       b.serveStage=2;
-      aim(b,b.target,-sign(h)*b.depth,b.duration,0,b.spin.vertical);
+      aim(b,b.target,-sign(h)*b.depth,b.duration,b.spin.side,b.spin.vertical);
       return;
     }
     if (b.serveStage===2 && b.netTouched) return point(m,null,'Касание сетки. Переподача.');

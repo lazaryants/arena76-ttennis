@@ -1,4 +1,4 @@
-import {tossTime,tossHeight,servePlan,reach} from './shared/serve.mjs';
+import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs';
 (() => {
   'use strict';
 
@@ -436,6 +436,12 @@ import {tossTime,tossHeight,servePlan,reach} from './shared/serve.mjs';
     const choice = armedShot ?? mode;
     return choice==='top' ? 1 : choice==='back' ? -1 : 0;
   }
+  const brush = [];
+  function serveSide() {
+    if (mode==='flat') return 0;
+    while (brush.length && clock-brush[0].time>.22) brush.shift();
+    return brush.length ? brushSide(player.x-brush[0].x) : 0;
+  }
   function serveSpin() {
     return serveChoice()*rubberTypes[rubberName(0,workingFaceIsRed(player))].grip;
   }
@@ -443,11 +449,11 @@ import {tossTime,tossHeight,servePlan,reach} from './shared/serve.mjs';
     player.x=clamp(player.x,ball.x-reach,ball.x+reach);
     player.y=ball.y;
   }
-  const serveHint='Прицельтесь краем полоски. Колёсико ↑ топспин, ↓ подрезка.';
+  const serveHint='Прицельтесь краем. Для бокового вращения сдвиньте полоску перед ударом.';
   let network = null;
   function sendPaddle() {
     if (!network) return;
-    network.send({type:'move',x:player.x,y:player.y,...(serving() ? {side:0,vertical:serveChoice()} : playerSpin()),power:powerArmed,
+    network.send({type:'move',x:player.x,y:player.y,...(serving() ? {side:serveSide(),vertical:serveChoice()} : playerSpin()),power:powerArmed,
       short:rubberName(0,workingFaceIsRed(player))==='short'});
   }
   window.tableMatch = {
@@ -493,7 +499,7 @@ import {tossTime,tossHeight,servePlan,reach} from './shared/serve.mjs';
       if (ball) {
         ball.hitter^=seat;
         if (serving()) {
-          if (!network.tossing) player.x=ball.x;
+          if (!network.tossing) { player.x=ball.x; brush.length=0; }
           alignServe();
         }
         network.tossing=!!serving();
@@ -543,6 +549,7 @@ import {tossTime,tossHeight,servePlan,reach} from './shared/serve.mjs';
     }
     if (phase !== 'ready') return;
     const sign = signOf(server);
+    brush.length=0;
     const mouseServe = fromMouse && server === 0;
     const servingPaddle = paddles[server];
     if (mouseServe) {
@@ -584,7 +591,7 @@ import {tossTime,tossHeight,servePlan,reach} from './shared/serve.mjs';
   function updateServeToss(b, dt) {
     const toss = b.toss;
     const duration=b.hitter===0 ? tossTime : BOT_TOSS_TIME;
-    toss.elapsed=Math.min(duration,toss.elapsed+dt);
+    toss.elapsed=Math.min(duration,toss.elapsed+dt+1e-12);
     b.z=tossHeight(toss.elapsed,duration);
     if (toss.elapsed<duration) return;
     b.toss=null;
@@ -595,7 +602,8 @@ import {tossTime,tossHeight,servePlan,reach} from './shared/serve.mjs';
       b.depth=plan.depth;
       b.duration=plan.duration;
       toss.firstX=plan.firstX;
-      b.spin={side:0,vertical};
+      const side=serveSide()*rubberTypes[rubberName(0,workingFaceIsRed(player))].grip;
+      b.spin={side,vertical};
       b.shot=describeSpin(b.spin).color;
       player.stroke={time:clock,pitch:vertical,edge:plan.edge,x:player.x,y:b.y};
       showShot(0,describeSpin(b.spin),plan.edge);
@@ -806,8 +814,10 @@ import {tossTime,tossHeight,servePlan,reach} from './shared/serve.mjs';
 
   function movePlayer(x, y, vx, vy = 0, sweep = false) {
     if (serving()) {
+      const before=player.x;
       player.x=x;
       alignServe();
+      if (before!==player.x) brush.push({time:clock,x:before});
       player.vx=player.vy=0;
       return;
     }
@@ -1253,6 +1263,13 @@ import {tossTime,tossHeight,servePlan,reach} from './shared/serve.mjs';
       ctx.setLineDash([]);
       ellipse(tx,ty,3,3,'#fff');
       ellipse(x,py,5,5,'#ffdc48','#081826',2);
+      const side=serveSide();
+      if (Math.abs(side)>=.12) {
+        ctx.fillStyle=ballColors[side<0?'left':'right'];
+        ctx.font='bold 17px system-ui';
+        ctx.textAlign='center';
+        ctx.fillText(side<0?'← Боковое':'Боковое →',x,py+32);
+      }
       ctx.restore();
     }
     const radius = Math.max(5, scaleAt(ball.y) * .028);

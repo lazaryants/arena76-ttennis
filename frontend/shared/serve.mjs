@@ -1,5 +1,5 @@
 // World coordinates. The second player's view rotates both horizontal axes.
-export const tossTime = 1.5;
+export const tossTime = 1;
 export const reach = .205;
 export function tossHeight(seconds, duration = tossTime) {
   const u = Math.min(seconds / duration, 1);
@@ -11,4 +11,11 @@ export function servePlan(x, paddleX, spin, doubles = false) {
   const target = doubles ? -.39 + .31 * edge : .68 * edge;
   return {edge, target, firstX:doubles ? .75*x : x*.7 + target*.3,
     depth:1.01 + .14*spin, duration:.89 - .10*spin};
+}
+
+// Measure actual travel of the paddle, not mouse speed outside its limits.
+export function brushSide(dx) {
+  const distance=Math.abs(dx);
+  if (distance<=.025) return 0;
+  return Math.sign(dx)*Math.min(1,(distance-.025)/.12);
 }
