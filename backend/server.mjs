@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import {newMatch, input, step} from './match.mjs';
 import { WebSocketServer } from 'ws';
@@ -88,8 +88,9 @@ export function createGameServer(origin = 'https://ttennis.arena76.top', product
   });
   return server;
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-{
+// systemd starts the server via /opt/ttennis/stable, a symlink to the active release.
+// Node resolves import.meta.url but leaves the symlink in process.argv[1].
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const production = process.env.TTENNIS_MODE === 'stable';
   createGameServer(undefined,production).listen(production ? 8011 : 8010,'127.0.0.1');
 }

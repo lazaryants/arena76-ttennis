@@ -37,7 +37,16 @@ if systemctl is-active --quiet ttennis-stable; then touch "$backup/running"; fi
 if systemctl is-enabled --quiet ttennis-stable 2>/dev/null; then touch "$backup/enabled"; fi
 install -m 700 deploy/rollback-stable.sh "$backup/rollback.sh"
 echo "Rollback: bash $backup/rollback.sh"
-trap 'rc=$?; trap - ERR; bash "$backup/rollback.sh"; exit "$rc"' ERR
+on_error() {
+  local rc=$? line=$1
+  trap - ERR
+  echo "Install failed at line $line, status $rc" >&2
+  systemctl status ttennis-stable --no-pager -l || true
+  journalctl -u ttennis-stable -n 25 --no-pager || true
+  bash "$backup/rollback.sh"
+  exit "$rc"
+}
+trap 'on_error "$LINENO"' ERR
 ln -s "$release" "$release/next"
 mv -Tf "$release/next" "$base/stable"
 install -m 644 deploy/ttennis-stable.service "$unit"

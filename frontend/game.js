@@ -12,18 +12,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   const status = byId('status');
   const shotLabels = [byId('player-shot'), byId('bot-shot')];
   const queuedSpin = byId('queued-spin');
-  const view = byId('paddle-view');
-  const viewKey = 'arena76.stable.paddleView';
-  try { view.value = localStorage.getItem(viewKey) === 'classic' ? 'classic' : 'bars'; } catch {}
-  let bars = view.value === 'bars';
-  byId('bar-help').hidden = !bars;
-  view.addEventListener('change', () => {
-    bars = view.value === 'bars';
-    byId('bar-help').hidden = !bars;
-    try { localStorage.setItem(viewKey, view.value); } catch {}
-    updateContacts();
-    requestFrame();
-  });
+  const bars = true;
   const difficulty = byId('difficulty');
   const format = byId('format');
   const turn = byId('doubles-turn');
