@@ -11,6 +11,18 @@
   const status = byId('status');
   const shotLabels = [byId('player-shot'), byId('bot-shot')];
   const queuedSpin = byId('queued-spin');
+  const view = byId('paddle-view');
+  const viewKey = 'arena76.dev.paddleView';
+  try { view.value = localStorage.getItem(viewKey) === 'classic' ? 'classic' : 'bars'; } catch {}
+  let bars = view.value === 'bars';
+  byId('bar-help').hidden = !bars;
+  view.addEventListener('change', () => {
+    bars = view.value === 'bars';
+    byId('bar-help').hidden = !bars;
+    try { localStorage.setItem(viewKey, view.value); } catch {}
+    updateContacts();
+    requestFrame();
+  });
   const difficulty = byId('difficulty');
   const format = byId('format');
   const turn = byId('doubles-turn');
@@ -266,7 +278,22 @@
     return { color: 'flat', text: names.flat };
   }
 
-  function showShot(who, description) {
+  const contacts = [null, null];
+  function updateContacts() {
+    contacts.forEach((edge, team) => {
+      const label = shotLabels[team].querySelector('span');
+      if (!bars || !Number.isFinite(edge)) {
+        delete label.dataset.contact;
+        return;
+      }
+      const distance = Math.round(Math.abs(edge) * 100);
+      label.dataset.contact = distance ? (edge < 0 ? '← ' : '→ ') + distance + '%' : '0%';
+    });
+  }
+
+  function showShot(who, description, edge = null) {
+    contacts[teamOf(who)] = edge;
+    updateContacts();
     const team = teamOf(who);
     const label = shotLabels[team];
     label.dataset.spin = description?.color ?? '';
@@ -462,8 +489,9 @@
         } else {
           const who=e.i^seat;
           if (who===0) clearQueuedShot();
-          paddles[who].stroke={time:clock,pitch:e.vertical,contact:relative(e),red:workingFaceIsRed(paddles[who])};
-          showShot(who,describeSpin({side:e.side*dir,vertical:e.vertical}));
+          const edge = Number.isFinite(e.edge) ? dir * e.edge : null;
+          paddles[who].stroke={time:clock,edge,pitch:e.vertical,contact:relative(e),red:workingFaceIsRed(paddles[who])};
+          showShot(who,describeSpin({side:e.side*dir,vertical:e.vertical}),edge);
           trail=[];
           impactSound('racket',ball?.powerful?6:3);
         }
@@ -612,7 +640,7 @@
       { compensation: who === 0 ? .66 : .88, gravity });
     impactSound('racket', powerful ? Math.hypot(ball.vx, ball.vy, ball.vz) : incomingSpeed);
     paddle.stroke = {
-      pitch: spin.vertical, time: clock, red: workingRed,
+      pitch: spin.vertical, time: clock, red: workingRed, edge: contact,
       contact: { x: hitX, y: ball.y, z: ball.z }
     };
     ball.powerful = powerful;
@@ -623,7 +651,7 @@
     ball.serveStage = 0;
     ball.netTouched = false;
     ball.crossed = false;
-    showShot(who, description);
+    showShot(who, description, contact);
     showTurn();
     trail = [];
     if (who === 0) clearQueuedShot();
@@ -1076,7 +1104,49 @@
     return { ny, nz, workingVisible: viewDot > 0, projection: -sign * viewDot };
   }
 
+  function drawBar(id, active) {
+    const p = paddles[id];
+    const [x,y] = project(p.x,p.y,PADDLE_HEIGHT);
+    const half = PADDLE_X * scaleAt(p.y);
+    const h = teamOf(id) === 0 ? 14 : 11;
+    const color = teamOf(id) === 0 ? '#c9f67d' : '#ff8da6';
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.beginPath();
+    ctx.roundRect(-half,-h/2,half*2,h,4);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = '#081826';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    if (active && doubles) {
+      ctx.beginPath();
+      ctx.roundRect(-half-2,-h/2-2,half*2+4,h+4,5);
+      ctx.strokeStyle = '#fff';
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#0d2737';
+    for (const offset of [-half/2,half/2]) ctx.fillRect(offset-1,-h/2+1,2,h-2);
+    ctx.fillRect(-3,-h/2-2,6,h+4);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(-1.5,-h/2-1,3,h+2);
+    if (Number.isFinite(p.stroke?.edge) && clock-p.stroke.time<.55) {
+      ellipse(half*p.stroke.edge,0,5,5,'#ffdc48','#081826',2);
+    }
+    if (doubles) {
+      const labelY = signOf(id)*22;
+      ellipse(0,labelY,11,11,'#122634',active?'#fff':color,1.5);
+      ctx.fillStyle='#fff';
+      ctx.font='bold 14px system-ui';
+      ctx.textAlign='center';
+      ctx.textBaseline='middle';
+      ctx.fillText(numbers[id],0,labelY);
+    }
+    ctx.restore();
+  }
+
   function drawPaddle(id, active) {
+    if (bars) return drawBar(id,active);
     const paddle = paddles[id];
     const width = .22 + .78 * Math.abs(paddle.faceTurn);
     const toss = ball?.hitter === id ? ball.toss : null;
@@ -1145,7 +1215,7 @@
 
   function drawSide(near, ids, active) {
     const ballOnSide = ball && (ball.y >= 0) === near;
-    if (!ballOnSide || ball.serveStage === 1) {
+    if (bars || !ballOnSide || ball.serveStage === 1) {
       for (const id of ids) drawPaddle(id, id === active);
       if (ballOnSide) drawBall();
       return;
@@ -1225,7 +1295,7 @@
     const turning = turnFaces(elapsed);
     render();
     const settling = marks.length || keys.size || clock - lastMotion <= GESTURE_WINDOW
-      || paddles.some(paddle => paddle.stroke && clock - paddle.stroke.time < STROKE_POSE_TIME);
+      || paddles.some(paddle => paddle.stroke && clock - paddle.stroke.time < (bars ? .55 : STROKE_POSE_TIME));
     if (turning || phase === 'live' || (phase !== 'paused' && settling)) {
       requestFrame();
     } else {

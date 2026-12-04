@@ -202,3 +202,5 @@ html.tt-expanded, html.tt-expanded body { overflow: hidden; overscroll-behavior:
 #inviteLink {width:100%;padding:.5rem;margin-top:.5rem}
 .lobby button {width:auto;margin-right:.45rem}
 .lobby summary::marker {color:var(--lime)}
+.shot span[data-contact]::after {content:" · " attr(data-contact);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+#bar-help[hidden] {display:none}

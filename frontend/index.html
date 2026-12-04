@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#111a24">
   <meta name="description" content="Настольный теннис против компьютера. Партия до 11 очков, удары с вращением и правила на русском.">
   <title>DEV · Настольный теннис — Arena 76</title>
-  <link rel="stylesheet" href="./style.css?v=12">
-  <script defer src="./game.js?v=16"></script>
+  <link rel="stylesheet" href="./style.css?v=13">
+  <script defer src="./game.js?v=17"></script>
   <script defer src="./lobby.js"></script>
 </head>
 <body>
@@ -57,13 +57,17 @@
           <p id="status" role="status">Ваша подача. Щёлкните за торцом стола или нажмите «Подать мяч».</p>
         </div>
         <aside class="panel" aria-label="Управление">
+          <label class="difficulty">Ракетки
+            <select id="paddle-view"><option value="bars">Полоски</option><option value="classic">Обычные</option></select>
+          </label>
+          <p id="bar-help">Белая риска — центр. Точка показывает место удара. На табло 0% означает центр, 100% — край. Стрелка указывает сторону контакта.</p>
           <label class="difficulty">Формат
             <select id="format"><option value="singles">Одиночная</option><option value="doubles">Парная</option></select>
           </label>
           <label class="difficulty">Сложность
             <select id="difficulty"><option value="easy">Лёгкая</option><option value="normal" selected>Средняя</option><option value="hard">Сложная</option></select>
           </label>
-          <p id="doubles-help" hidden>Вы — №1, ваш партнёр — №2. Соперники — №3 и №4. Яркое кольцо отмечает ракетку, чей сейчас ход. При смене сторон камера остаётся за вашей парой.</p>
+          <p id="doubles-help" hidden>Вы — №1, ваш партнёр — №2. Соперники — №3 и №4. Яркая обводка отмечает ракетку, чей сейчас ход. При смене сторон камера остаётся за вашей парой.</p>
           <fieldset>
             <legend>Вращение</legend>
             <div class="spin-options">

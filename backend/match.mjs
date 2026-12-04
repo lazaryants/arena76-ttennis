@@ -62,7 +62,7 @@ function contact(m,i,old) {
   aim(b,x,-sign(i)*depth,Math.max(t,safe),side,vertical,g);
   Object.assign(b,{hitter:i,bounced:false,serveStage:0,powerful:p.power});
   p.power=false;
-  m.events.push({kind:'racket',i,x:b.x,y:b.y,z:b.z,side,vertical});
+  m.events.push({kind:'racket',i,x:b.x,y:b.y,z:b.z,side,vertical,edge});
 }
 
 function point(m,winner,reason) {

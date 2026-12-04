@@ -60,3 +60,14 @@ test('mirrored input, power and spin on a return',()=>{
   assert.equal(m.ball.powerful,true);
   assert.deepEqual(m.ball.spin,{vertical:-1,side:-.5});
 });
+
+test('return reports the signed contact offset used to aim, serve has no offset',()=>{
+  const m=newMatch();
+  move(m,1,.1025);
+  ready(m,0); ready(m,1);
+  run(m,()=>m.ball?.hitter===1);
+  const hits=m.events.filter(e=>e.kind==='racket');
+  assert.equal(hits[0].edge,undefined);
+  assert.equal(hits[1].edge,.5);
+  assert.ok(m.ball.vx>0);
+});
