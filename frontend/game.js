@@ -83,7 +83,8 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   const partnerOf = id => (id + 2) % 4;
   const signOf = id => teamOf(id) === 0 ? 1 : -1;
   // Internal IDs alternate between teams. Visible numbers group the teammates.
-  const numbers = [1, 3, 2, 4];
+  const seatNumbers = [1, 3, 2, 4];
+  let numbers = seatNumbers;
   const makePaddle = (y, x = 0) => {
     const face = x * Math.sign(y) < 0 ? -1 : 1;
     return { x, y, vx: 0, vy: 0, faceTarget: face, faceTurn: face, stroke: null };
@@ -113,7 +114,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
 
   function rubberName(id, red) {
     const face = red ? 'red' : 'black';
-    return rubberChoices[numbers[id] + ':' + face] === 'short' ? 'short' : 'smooth';
+    return rubberChoices[seatNumbers[id] + ':' + face] === 'short' ? 'short' : 'smooth';
   }
 
   function workingFaceIsRed(paddle) {
@@ -257,7 +258,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
       turn.textContent = 'Подаёт №' + numbers[server] + ' · Принимает №' + numbers[firstReceiver];
     } else {
       const next = nextHitter(ball.hitter);
-      turn.textContent = next === 0 ? 'Ваш удар · №1' : 'Ход ракетки №' + numbers[next];
+      turn.textContent = next === 0 ? 'Ваш удар · №'+numbers[0] : 'Ход ракетки №' + numbers[next];
     }
   }
 
@@ -452,39 +453,67 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   const serveHint='Прицельтесь краем. Для бокового вращения сдвиньте полоску перед ударом.';
   let network = null;
   function sendPaddle() {
-    if (!network) return;
+    if (!network || network.waiting) return;
     network.send({type:'move',x:player.x,y:player.y,...(serving() ? {side:serveSide(),vertical:serveChoice()} : playerSpin()),power:powerArmed,
       short:rubberName(0,workingFaceIsRed(player))==='short'});
+  }
+  const equipment=[...document.querySelectorAll('.equipment-options fieldset')];
+  function onlineEquipment(online) {
+    equipment[0].querySelector('legend').textContent='№'+numbers[0]+' · Вы';
+    for (const field of equipment.slice(1)) field.hidden=online;
   }
   window.tableMatch = {
     end() {
       if (!network) return;
       clearInterval(network.timer);
       network = null;
+      numbers=seatNumbers;
+      onlineEquipment(false);
+      doubles=false;
+      format.value='singles';
+      turn.hidden=byId('doubles-help').hidden=true;
+      byId('player-team').textContent='Вы';
       difficulty.disabled = byId('reset').disabled = false;
       byId('bot-team').textContent = 'Компьютер';
       reset();
       say('Соперник отключился. Доступна игра с компьютером.');
     },
     applyState({seat,match:m},send) {
-      if (!network) {
-        doubles=false;
-        format.value='singles';
-        turn.hidden=byId('doubles-help').hidden=true;
-        byId('player-team').textContent='Вы';
-        byId('bot-team').textContent='Соперник';
+      const team=seat%2, dir=team===0?1:-1;
+      if (!network || network.seat!==seat || network.waiting!==m.bots[seat]) {
+        if (network) clearInterval(network.timer);
+        doubles=m.doubles;
+        numbers=doubles ? seatNumbers.map((_,i)=>seatNumbers[i^seat]) : seatNumbers;
+        format.value=doubles?'doubles':'singles';
+        turn.hidden=!doubles;
+        byId('doubles-help').hidden=true;
+        byId('player-team').textContent=doubles?'Вы №'+numbers[0]+' · '+(team?'Б':'А'):'Вы';
+        byId('bot-team').textContent=doubles?'Пара '+(team?'А':'Б'):'Соперник';
         reset();
-        network={send,timer:setInterval(sendPaddle,25)};
+        onlineEquipment(true);
+        if (doubles) {
+          const role=seat===m.server || seat===m.receiver;
+          Object.assign(player,makePaddle(role?1.35:1.65,role ? .43:-.50));
+        }
+        network={seat,send,waiting:m.bots[seat],timer:setInterval(sendPaddle,25)};
         format.disabled=difficulty.disabled=byId('reset').disabled=pause.disabled=true;
         sendPaddle();
       }
-      const dir=seat ? -1 : 1;
       const relative = obj => ({...obj,x:obj.x*dir,y:obj.y*dir});
-      const other=m.paddles[1-seat];
-      paddles[1].x=dir*other.x;
-      paddles[1].y=dir*other.y;
+      for (let i=0;i<m.paddles.length;i++) {
+        if (i===seat && !network.waiting) continue;
+        const remote=m.paddles[i], local=paddles[i^seat];
+        local.x=dir*remote.x;
+        local.y=dir*remote.y;
+      }
       server=m.server^seat;
-      score=[m.score[seat],m.score[1-seat]];
+      firstReceiver=m.receiver^seat;
+      score=[m.score[team],m.score[1-team]];
+      if (doubles && phase==='live' && m.phase==='ready') {
+        positionPaddles();
+        lastPointer=null;
+        lastMotion=-Infinity;
+      }
       if (phase!==m.phase) {
         clearQueuedShot();
         trail=[];
@@ -521,7 +550,27 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
         }
       }
       updateScore();
-      byId('bot-shot-name').textContent='Удар соперника';
+      if (!doubles) byId('bot-shot-name').textContent='Удар соперника';
+      if (doubles) {
+        const next=ball ? nextHitter(ball.hitter) : firstReceiver;
+        const participants=m.ready.flatMap((r,i)=>r?[]:['№'+seatNumbers[i]]);
+        const active=phase==='finished'?'Партия завершена':
+          !ball || ball.serveStage===1 ? 'Подаёт №'+numbers[server]+' · Принимает №'+numbers[firstReceiver]:
+          next===0?'Ваш удар':next===2?'Удар напарника №'+numbers[2]:'Удар соперника №'+numbers[next];
+        const label='Вы №'+numbers[0]+' · '+active;
+        if (turn.textContent!==label) turn.textContent=label;
+        start.disabled=phase==='live'||m.ready[seat]||network.waiting;
+        const button=network.waiting?'Ожидание':phase==='live'?'В игре':m.ready[seat]?'Вы готовы':
+          phase==='finished'?'Реванш':server===0?'Подать мяч':firstReceiver===0?'Принять подачу':'Готов';
+        if (start.textContent!==button) start.textContent=button;
+        const text=network.waiting?'Вы вступите в игру со следующего розыгрыша.':
+          phase==='live'?(serving()?serveHint:active):
+          (phase==='finished'?(score[0]>score[1]?'Ваша пара выиграла!':'Соперники выиграли.') : m.reason)+
+          ' Ждём готовности: '+participants.join(', ');
+        if (status.textContent!==text) say(text);
+        requestFrame();
+        return;
+      }
       start.disabled=phase==='live'||m.ready[seat];
       start.textContent=phase==='live'?'В игре':m.ready[seat]?'Ждём соперника':phase==='finished'?'Реванш':server===0?'Подать мяч':'Принять подачу';
       const message=phase==='finished'?(score[0]>score[1]?'Вы выиграли!':'Победил соперник.'):

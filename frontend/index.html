@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#111a24">
   <meta name="description" content="Настольный теннис против компьютера. Партия до 11 очков, удары с вращением и правила на русском.">
   <title>DEV · Настольный теннис — Arena 76</title>
-  <link rel="stylesheet" href="./style.css?v=13">
-  <script type="module" src="./game.js?v=19"></script>
-  <script type="module" src="./lobby.js"></script>
+  <link rel="stylesheet" href="./style.css?v=14">
+  <script type="module" src="./game.js?v=20"></script>
+  <script type="module" src="./lobby.js?v=2"></script>
 </head>
 <body>
   <header class="header">
@@ -22,12 +22,20 @@
   <main class="wrap">
     <section id="play" aria-labelledby="title">
       <details class="lobby" open>
-        <summary>DEV · Сетевая игра 1×1 · <span id="latency">Подключение…</span></summary>
-        <p>Отправьте ссылку сопернику. Когда он войдёт, оба подтвердите готовность под столом.</p>
-        <button id="roomAction" disabled>Создать комнату</button>
+        <summary>DEV · Сетевая игра · <span id="latency">Подключение…</span></summary>
+        <p>Для игры 2×2 достаточно одного человека. Роботы займут свободные места. Пригласите друзей по ссылке или сразу начинайте игру.</p>
+        <button id="roomAction" disabled>Создать 1×1</button>
+        <button id="createPair" disabled>Создать 2×2</button>
         <button id="leaveRoom" hidden>Выйти из комнаты</button>
         <span id="roomState" role="status"></span>
-        <input id="inviteLink" aria-label="Ссылка для второго игрока" readonly hidden>
+        <div id="teams" hidden>
+          <div class="pairs">
+            <section><strong>Пара А</strong><div><button data-seat="0"></button><button data-seat="2"></button></div></section>
+            <section><strong>Пара Б</strong><div><button data-seat="1"></button><button data-seat="3"></button></div></section>
+          </div>
+          <p id="seatHelp"></p>
+        </div>
+        <input id="inviteLink" aria-label="Ссылка для приглашения" readonly hidden>
       </details>
       <div class="intro">
         <div><h1 id="title">Настольный теннис<span>.</span></h1>

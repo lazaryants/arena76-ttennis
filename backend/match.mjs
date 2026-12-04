@@ -1,24 +1,81 @@
 import {tossTime,tossHeight,servePlan,reach} from '../frontend/shared/serve.mjs';
 import { orientMotion } from '../frontend/shared/court.mjs';
 
-const sign = i => i === 0 ? 1 : -1;
+const sign = i => i % 2 === 0 ? 1 : -1;
 const clip = (x, min, max) => Math.max(min, Math.min(max, x));
 const radius = .02, net = .1525, width = .7625;
 
-export function newMatch() {
-  return { score:[0,0], server:0, ready:[false,false], phase:'ready', reason:'',
-    paddles:[0,1].map(i => ({x:0,y:sign(i)*1.35,side:0,vertical:0,power:false})),
-    ball:null, events:[] };
+export function newMatch(doubles=false, bots=doubles?[false,true,true,true]:[false,false]) {
+  const m={doubles,bots:[...bots],score:[0,0],server:0,receiver:1,switched:false,
+    ready:[...bots],phase:'ready',reason:'',ball:null,events:[],
+    paddles:bots.map((_,i)=>({x:doubles?sign(i)*(i<2 ? .43:-.5):0,
+      y:sign(i)*(i<2?1.35:1.65),side:0,vertical:0,power:false}))};
+  return m;
+}
+
+// Player IDs alternate between teams. XOR 2 gives the partner.
+export function nextSeat(m,h) {
+  if (!m.doubles) return 1-h;
+  if (h===m.server) return m.receiver;
+  if (h===m.receiver) return m.server^2;
+  return h===(m.server^2) ? m.receiver^2 : m.server;
+}
+
+export function changeSeat(m,i,bot) {
+  m.bots[i]=bot;
+  Object.assign(m.paddles[i],{side:0,vertical:0,power:false,short:false});
+  if (m.phase!=='live') m.ready=[...m.bots];
+}
+
+// Each bot moves its own paddle. Only the legal receiver can intercept the ball.
+function moveBots(m,dt) {
+  const b=m.ball, next=nextSeat(m,b.hitter);
+  for (let i=0;i<4;i++) {
+    if (!m.bots[i]) continue;
+    const p=m.paddles[i], dir=sign(i);
+    if (b.toss && i===b.hitter) continue;
+    let x=dir*(i<2 ? .52:-.52), y=dir*1.72;
+    if (i===next) {
+      x=dir*.43; y=dir*1.3;
+      if (!b.toss && b.serveStage!==1) {
+        if (p.tracking!==b.hitter) {
+          p.tracking=b.hitter;
+          p.bias=(Math.random()-.5)*.23;
+          if (Math.random()<.065) p.bias+=Math.sign(p.bias||1)*.27;
+          p.vertical=(Math.random()-.47)*1.15;
+          p.side=(Math.random()-.5)*.75;
+        }
+        const t=b.bounced ? 0 : Math.max(0,(b.vz+Math.sqrt(Math.max(0,b.vz**2+2*b.gravity*(b.z-radius))))/b.gravity);
+        const ahead=t+.055;
+        x=clip(b.x+b.vx*ahead+b.ax*ahead**2/2+p.bias,-1.13,1.13);
+        y=dir*clip(dir*(b.y+b.vy*ahead),.3,1.85);
+      }
+    } else {
+      p.tracking=null;
+      if ((next%2)===(i%2)) x=m.paddles[next].x>0?-.63:.63;
+    }
+    const ratio=Math.min(1,dt*2.9/Math.max(.001,Math.hypot(x-p.x,y-p.y)));
+    p.x+=(x-p.x)*ratio;
+    p.y+=(y-p.y)*ratio;
+  }
 }
 
 export function input(m, i, msg) {
-  if (!msg || typeof msg !== 'object') return;
+  if (m.bots[i] || !msg || typeof msg !== 'object') return;
   if (msg.type === 'ready' && m.phase !== 'live') {
     m.ready[i] = true;
     if (!m.ready.every(Boolean)) return;
-    if (m.phase === 'finished') Object.assign(m,newMatch(),{ready:[true,true]});
-    const h = m.server, x = clip(m.paddles[h].x,-.70,.70);
+    if (m.phase === 'finished') Object.assign(m,newMatch(m.doubles,m.bots),{ready:m.ready.map(()=>true)});
+    const h=m.server, dir=sign(h), p=m.paddles[h];
+    const x=m.doubles ? dir*(m.bots[h] ? .43 : clip(dir*p.x,.08,.70)) : clip(p.x,-.70,.70);
+    for (const paddle of m.paddles) paddle.tracking=null;
+    if (m.bots[h]) {
+      p.vertical=Math.random()*.9-.45;
+      p.side=Math.random()*.7-.35;
+      p.power=false;
+    }
     Object.assign(m.paddles[h],{x,y:sign(h)*1.43});
+    if (m.bots[h]) p.x+=dir*(Math.random()-.5)*.28;
     m.phase = 'live';
     m.reason = '';
     m.ball = { x,y:sign(h)*1.43,z:.13,hitter:h,serveStage:1,toss:{elapsed:0},
@@ -28,7 +85,7 @@ export function input(m, i, msg) {
   if (msg.type !== 'move' || ![msg.x,msg.y,msg.side,msg.vertical].every(Number.isFinite)) return;
   const p = m.paddles[i];
   const old = {x:p.x,y:p.y};
-  Object.assign(p,orientMotion({x:clip(msg.x,-1.17,1.17),y:clip(msg.y,.18,2.25)},i),
+  Object.assign(p,orientMotion({x:clip(msg.x,-1.17,1.17),y:clip(msg.y,.18,2.25)},i%2),
     {side:sign(i)*clip(msg.side,-1,1),vertical:clip(msg.vertical,-1,1),
       power:msg.power === true,short:msg.short === true});
   if (m.ball?.toss && i===m.server) {
@@ -49,7 +106,7 @@ function aim(b,x,y,t,side=0,vertical=0,g=6.7) {
 
 function contact(m,i,old) {
   const b = m.ball;
-  if (!b?.bounced || b.hitter === i || b.z > .44 || b.y*sign(i)<=0) return;
+  if (!b?.bounced || nextSeat(m,b.hitter) !== i || b.z > .44 || b.y*sign(i)<=0) return;
   const p = m.paddles[i];
   const dx=(p.x-old.x)/.205, dy=(p.y-old.y)/.135;
   const bx=(b.x-old.x)/.205, by=(b.y-old.y)/.135;
@@ -74,19 +131,31 @@ function contact(m,i,old) {
 function point(m,winner,reason) {
   m.ball=null;
   m.reason=reason;
-  m.ready=[false,false];
+  m.ready=[...m.bots];
   m.phase='ready';
   if (winner === null) return;
-  m.score[winner]++;
+  m.score[winner%2]++;
   const [a,b]=m.score;
   if (Math.max(a,b)>=11 && Math.abs(a-b)>=2) m.phase='finished';
-  else if (a+b>=20 || (a+b)%2===0) m.server=1-m.server;
+  else {
+    if (a+b>=20 || (a+b)%2===0) {
+      const previous=m.server;
+      m.server=m.receiver;
+      m.receiver=m.doubles ? previous^2 : previous;
+    }
+    if (m.doubles && !m.switched && Math.max(a,b)===5) {
+      m.switched=true;
+      m.receiver^=2;
+      m.reason+=' Смена принимающего.';
+    }
+  }
 }
 
 export function step(m,dt) {
   const b=m.ball;
   if (!b) return;
-  const h=b.hitter, r=1-h;
+  const h=b.hitter, r=nextSeat(m,h);
+  if (m.doubles) moveBots(m,dt);
   if (b.toss) {
     const t=b.toss.elapsed=Math.min(tossTime,b.toss.elapsed+dt+1e-12);
     b.z=tossHeight(t);
@@ -94,7 +163,11 @@ export function step(m,dt) {
     b.toss=null;
     const p=m.paddles[h], grip=p.short ? .53 : 1;
     const vertical=p.vertical*grip, side=p.side*grip;
-    const plan=servePlan(b.x,p.x,vertical);
+    const dir=sign(h);
+    const plan=servePlan(b.x*dir,p.x*dir,vertical,m.doubles);
+    plan.firstX*=dir;
+    plan.target*=dir;
+    plan.edge*=dir;
     b.target=plan.target;
     b.depth=plan.depth;
     b.duration=plan.duration;
@@ -115,7 +188,8 @@ export function step(m,dt) {
   }
   if (b.z<=radius && b.vz<0) {
     b.z=radius;
-    const valid=Math.abs(b.x)<=width && Math.abs(b.y)<=1.37;
+    const valid=Math.abs(b.x)<=width && Math.abs(b.y)<=1.37 &&
+      (!m.doubles || !b.serveStage || b.x*b.y>=0);
     m.events.push({kind:'table',x:b.x,y:b.y,valid});
     if (b.bounced) return point(m,h,valid?'Два отскока.':'Мяч не вернули.');
     if (!valid || (b.y*sign(h)>0)!==(b.serveStage===1)) return point(m,r,'Аут.');
