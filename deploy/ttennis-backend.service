@@ -5,7 +5,7 @@ After=network.target
 [Service]
 DynamicUser=yes
 WorkingDirectory=/opt/ttennis/dev
-ExecStart=/usr/bin/node /opt/ttennis/dev/backend/server.mjs
+ExecStart=/opt/ttennis/runtime/node /opt/ttennis/dev/backend/server.mjs
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=yes

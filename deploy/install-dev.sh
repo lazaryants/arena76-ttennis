@@ -4,7 +4,9 @@ cd /opt/ttennis/dev
 umask 022
 test "$(id -u)" = 0
 test "$(git branch --show-current)" = feature/multiplayer
-test -x /usr/bin/node || { echo "Need /usr/bin/node"; exit 1; }
+node_src=$(node -p 'process.execPath')
+node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)'
+runtime=/opt/ttennis/runtime
 conf=/etc/nginx/sites-available/ttennis
 inc=/etc/nginx/snippets/ttennis-dev.conf
 unit=/etc/systemd/system/ttennis-backend.service
@@ -18,7 +20,13 @@ if ! systemctl is-active --quiet ttennis-backend && [[ -n $(ss -H -ltn 'sport = 
   echo 'Port 8010 is busy'; exit 1
 fi
 npm ci --ignore-scripts --no-audit --no-fund
-/usr/bin/node --test tests/*.test.mjs
+install -d -m 755 "$runtime"
+tmp_node=$(mktemp "$runtime/node.XXXXXXXX")
+trap 'rm -f "$tmp_node"' EXIT
+install -m 755 "$node_src" "$tmp_node"
+"$tmp_node" --test tests/*.test.mjs
+mv -fT "$tmp_node" "$runtime/node"
+trap - EXIT
 install -m 644 deploy/ttennis-backend.service "$unit"
 systemctl daemon-reload
 systemctl enable ttennis-backend
