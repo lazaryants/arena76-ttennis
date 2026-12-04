@@ -67,7 +67,7 @@ export function input(m, i, msg) {
     if (!m.ready.every(Boolean)) return;
     if (m.phase === 'finished') Object.assign(m,newMatch(m.doubles,m.bots),{ready:m.ready.map(()=>true)});
     const h=m.server, dir=sign(h), p=m.paddles[h];
-    const x=m.doubles ? dir*(m.bots[h] ? .43 : clip(dir*p.x,.08,.70)) : clip(p.x,-.70,.70);
+    const x=m.doubles && m.bots[h] ? dir*.43 : clip(p.x,-.70,.70);
     for (const paddle of m.paddles) paddle.tracking=null;
     if (m.bots[h]) {
       p.vertical=Math.random()*.9-.45;

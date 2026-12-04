@@ -254,7 +254,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     if (!doubles) return;
     if (phase === 'finished') {
       turn.textContent = 'Партия завершена';
-    } else if (!ball || ball.serveStage) {
+    } else if (!ball || ball.toss) {
       turn.textContent = 'Подаёт №' + numbers[server] + ' · Принимает №' + numbers[firstReceiver];
     } else {
       const next = nextHitter(ball.hitter);
@@ -555,7 +555,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
         const next=ball ? nextHitter(ball.hitter) : firstReceiver;
         const participants=m.ready.flatMap((r,i)=>r?[]:['№'+seatNumbers[i]]);
         const active=phase==='finished'?'Партия завершена':
-          !ball || ball.serveStage===1 ? 'Подаёт №'+numbers[server]+' · Принимает №'+numbers[firstReceiver]:
+          !ball || ball.toss ? 'Подаёт №'+numbers[server]+' · Принимает №'+numbers[firstReceiver]:
           next===0?'Ваш удар':next===2?'Удар напарника №'+numbers[2]:'Удар соперника №'+numbers[next];
         const label='Вы №'+numbers[0]+' · '+active;
         if (turn.textContent!==label) turn.textContent=label;
@@ -602,10 +602,9 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     const mouseServe = fromMouse && server === 0;
     const servingPaddle = paddles[server];
     if (mouseServe) {
-      const x = doubles ? clamp(player.x, .08, SERVE_SIDE_LIMIT)
-        : clamp(player.x, -SERVE_SIDE_LIMIT, SERVE_SIDE_LIMIT);
+      const x = clamp(player.x, -SERVE_SIDE_LIMIT, SERVE_SIDE_LIMIT);
       movePlayer(x, Math.max(player.y, SERVE_LINE), 0);
-    } else if (doubles) {
+    } else if (doubles && server !== 0) {
       servingPaddle.x = sign * .48;
       servingPaddle.y = sign * SERVE_LINE;
     }
@@ -617,7 +616,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     }
     const target = doubles ? -sign * (.43 + randomOffset(.18))
       : server === 0 ? x * -.6 : randomOffset(difficulty.value === 'hard' ? .48 : .31);
-    const firstX = doubles ? (mouseServe ? x * .75 : sign * .36) : (x + target) / 2;
+    const firstX = doubles ? sign * .36 : (x + target) / 2;
     ball = { x, y, z: SERVE_TOSS_START, hitter: server, bounced: false,
       serveStage: 1, serveTarget: target, netTouched: false, crossed: false,
       toss: { elapsed: 0, firstX }, spin: { side: 0, vertical: 0 } };
@@ -662,6 +661,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     } else {
       paddles[b.hitter].stroke={pitch:0,time:clock,x:b.x,y:b.y};
     }
+    showTurn();
     aim(b,toss.firstX,signOf(b.hitter)*.66,.32,b.spin,{gravity:6.7});
     impactSound('racket', 2.5);
     say(doubles ? 'Подача по диагонали. Дождитесь отскока на стороне принимающего.'
@@ -1205,7 +1205,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     const [x,y] = project(p.x,p.y,PADDLE_HEIGHT);
     const half = PADDLE_X * scaleAt(p.y);
     const h = teamOf(id) === 0 ? 14 : 11;
-    const color = teamOf(id) === 0 ? '#c9f67d' : '#ff8da6';
+    const color = playerColor(id);
     ctx.save();
     ctx.translate(x,y);
     ctx.beginPath();
@@ -1228,15 +1228,6 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     ctx.fillRect(-1.5,-h/2-1,3,h+2);
     if (Number.isFinite(p.stroke?.edge) && clock-p.stroke.time<.55) {
       ellipse(half*p.stroke.edge,0,5,5,'#ffdc48','#081826',2);
-    }
-    if (doubles) {
-      const labelY = signOf(id)*22;
-      ellipse(0,labelY,11,11,'#122634',active?'#fff':color,1.5);
-      ctx.fillStyle='#fff';
-      ctx.font='bold 14px system-ui';
-      ctx.textAlign='center';
-      ctx.textBaseline='middle';
-      ctx.fillText(numbers[id],0,labelY);
     }
     ctx.restore();
   }
@@ -1279,14 +1270,6 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     ctx.restore();
     if (id === 0) drawGrip(visibleRed, -Math.sin(grip), projection * Math.cos(grip));
     ctx.restore();
-    if (doubles) {
-      ellipse(x, y, 13, 13, teamOf(id) === 0 ? '#244045' : '#422935', active ? '#f5ef8c' : '#d1dce4', active ? 2.5 : 1);
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 15px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(numbers[id], x, y);
-    }
   }
 
   function drawBall() {
@@ -1317,7 +1300,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
         ctx.fillStyle=ballColors[side<0?'left':'right'];
         ctx.font='bold 17px system-ui';
         ctx.textAlign='center';
-        ctx.fillText(side<0?'← Боковое':'Боковое →',x,py+32);
+        ctx.fillText(side<0?'← Боковое':'Боковое →',x,doubles ? Math.min(628,py+55) : py+32);
       }
       ctx.restore();
     }
@@ -1339,6 +1322,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   function drawSide(near, ids, active) {
     const ballOnSide = ball && (ball.y >= 0) === near;
     if (bars || !ballOnSide || ball.serveStage === 1) {
+      if (ids[0] === active) ids.reverse();
       for (const id of ids) drawPaddle(id, id === active);
       if (ballOnSide) drawBall();
       return;
@@ -1373,8 +1357,83 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     }
   }
 
+  function playerColor(id) {
+    return id === 0 ? '#c9f67d' : id === 2 ? '#71e4ff' : '#ff9eb4';
+  }
+
+  function playerName(id) {
+    return (id === 0 ? 'Вы' : id === 2 ? 'Напарник' : 'Соперник') + ' №' + numbers[id];
+  }
+
+  function drawRoles(active) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const pill = (x,y,w,h,fill,stroke) => {
+      ctx.beginPath();
+      ctx.roundRect(x-w/2,y-h/2,w,h,9);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    };
+    const dot = ball && project(ball.x,ball.y,ball.z);
+    // Put labels behind each pair, clear of the ball and both contact edges.
+    for (const team of [0,1]) {
+      const dir = signOf(team);
+      const labels = [team, team+2].map(id => {
+        const p = paddles[id];
+        const [px,py] = project(p.x,p.y,PADDLE_HEIGHT);
+        const title = team ? '№'+numbers[id] : playerName(id);
+        ctx.font = 'bold 15px system-ui';
+        const w = Math.ceil(ctx.measureText(title).width)+18;
+        return {id,title,w,x:clamp(px,w/2+3,637-w/2),y:clamp(py+dir*26,15,619)};
+      });
+      const [a,b] = labels;
+      if (Math.abs(a.x-b.x) < (a.w+b.w)/2+6 && Math.abs(a.y-b.y)<47) {
+        const left = a.x <= b.x ? a : b, right = left === a ? b : a;
+        const mid = clamp((a.x+b.x)/2,left.w+6,634-right.w);
+        left.x = mid-left.w/2-3;
+        right.x = mid+right.w/2+3;
+        a.y = b.y = team ? Math.min(a.y,b.y) : Math.max(a.y,b.y);
+      }
+      for (const {id,title,w,x,y} of labels) {
+        const color = playerColor(id), lit = active === id;
+        if (dot && Math.abs(dot[0]-x)<w/2+10 && Math.abs(dot[1]-y)<22) ctx.globalAlpha=.2;
+        pill(x,y,w,23,lit ? color : '#102231',lit ? '#fff' : color);
+        ctx.fillStyle = lit ? '#081826' : color;
+        ctx.fillText(title,x,y);
+        ctx.globalAlpha=1;
+      }
+    }
+    if (active !== -1 && !network?.waiting) {
+      const next = nextHitter(active);
+      const service = !ball || ball.toss;
+      const partner = paddles[2];
+      if ((active === 2 || next === 2) && Math.abs(player.x-partner.x)<.46 &&
+          Math.abs(player.y-partner.y)<.52) {
+        ctx.font = 'bold 16px system-ui';
+        ctx.fillStyle = playerColor(2);
+        ctx.fillText(partner.x >= 0 ? '← Дайте напарнику место · отойдите влево'
+          : 'Дайте напарнику место · отойдите вправо →',320,693);
+      }
+      const action = service ? 'Подаёт' : active === 0 ? 'Ваш удар' : 'Бьёт';
+      const current = !service && active === 0 ? action : action+' · '+playerName(active);
+      const later = (service ? 'Приём' : 'Затем')+' · '+playerName(next);
+      pill(166,659,302,42,playerColor(active),playerColor(active));
+      pill(474,659,302,42,'#102231',playerColor(next));
+      ctx.font='bold 20px system-ui';
+      ctx.fillStyle='#081826';
+      ctx.fillText(current,166,659,284);
+      ctx.fillStyle=playerColor(next);
+      ctx.fillText(later,474,659,284);
+    }
+    ctx.restore();
+  }
+
   function render() {
-    const serviceHalves = doubles && phase !== 'finished' && (!ball || ball.serveStage);
+    const serviceHalves = doubles && phase !== 'finished' && (!ball || ball.toss);
     ctx.drawImage(courtLayer(serviceHalves ? 'service' : 'table'), 0, 0);
     for (const mark of marks) {
       const alpha = clamp((1 - (clock - mark.born) / BOUNCE_MARK_TIME) * 3, 0, 1);
@@ -1384,10 +1443,22 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     }
     ctx.globalAlpha = 1;
     const active = phase === 'finished' ? -1
-      : !ball || ball.serveStage === 1 ? server : nextHitter(ball.hitter);
+      : !ball || ball.toss ? server : nextHitter(ball.hitter);
+    if (serviceHalves && !ball) {
+      ctx.save();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 16px system-ui';
+      ctx.textAlign = 'center';
+      for (const n of [1,2]) {
+        const dir = signOf(server)*(n === 1 ? 1 : -1);
+        ctx.fillText(n+'-й отскок',...project(dir*.38,dir*.64));
+      }
+      ctx.restore();
+    }
     drawSide(false, doubles ? [3, 1] : [1], active);
     ctx.drawImage(courtLayer('net'), 0, netTop);
     drawSide(true, doubles ? [2, 0] : [0], active);
+    if (doubles) drawRoles(active);
   }
 
   function requestFrame() {
@@ -1476,10 +1547,6 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
       if (server === 0) {
         if (player.y < HALF_LENGTH) {
           say('Для подачи щёлкните за ближним торцом стола.');
-          return;
-        }
-        if (doubles && player.x <= 0) {
-          say('Для парной подачи щёлкните справа за торцом стола.');
           return;
         }
       }

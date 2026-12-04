@@ -46,11 +46,13 @@ test('four legal hitters in order, even if the wrong partner covers the ball',()
   assert.deepEqual(m.events.map(e=>e.i),[1,2,3,0]);
 });
 
-test('diagonal service for every server and either edge',()=>{
-  for (let h=0;h<4;h++) for (const x of [-1,1]) {
+test('diagonal service from left, centre and right for every server and either edge',()=>{
+  for (let h=0;h<4;h++) for (const start of [-.7,0,.7]) for (const x of [-1,1]) {
     const m=humans();
     m.server=h; m.receiver=(h+1)%4;
+    input(m,h,{type:'move',x:start,y:1.45,side:0,vertical:0});
     begin(m);
+    assert.ok(Math.abs(m.ball.x - (h%2 ? -start : start)) < 1e-9);
     input(m,h,{type:'move',x,y:1.4,side:1,vertical:0});
     until(m,()=>m.events.filter(e=>e.kind==='table').length===2 || !m.ball);
     const hits=m.events.filter(e=>e.kind==='table');

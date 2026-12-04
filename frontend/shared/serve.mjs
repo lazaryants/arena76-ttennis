@@ -9,7 +9,7 @@ export function tossHeight(seconds, duration = tossTime) {
 export function servePlan(x, paddleX, spin, doubles = false) {
   const edge = Math.max(-1, Math.min(1, (x - paddleX) / reach));
   const target = doubles ? -.39 + .31 * edge : .68 * edge;
-  return {edge, target, firstX:doubles ? .75*x : x*.7 + target*.3,
+  return {edge, target, firstX:doubles ? Math.max(.08, .75*x) : x*.7 + target*.3,
     depth:1.01 + .14*spin, duration:.89 - .10*spin};
 }
 
