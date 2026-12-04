@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111a24">
+  <meta name="description" content="Настольный теннис против компьютера. Партия до 11 очков, удары с вращением и правила на русском.">
+  <title>Настольный теннис — Arena 76</title>
+  <link rel="stylesheet" href="./style.css?v=12">
+  <script defer src="./game.js?v=16"></script>
+</head>
+<body>
+  <header class="header">
+    <div class="wrap bar">
+      <a class="brand" href="#play">Arena <b>76</b></a>
+      <nav aria-label="Навигация">
+        <a href="#play" aria-current="page">Игра</a><a href="#rules">Правила</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="play" aria-labelledby="title">
+      <div class="intro">
+        <div><h1 id="title">Настольный теннис<span>.</span></h1>
+          <p>Одиночная или парная игра против компьютера. Партия до 11 очков.</p></div>
+        <a class="jump" href="#rules">Правила игры ↓</a>
+      </div>
+      <div class="arena" id="arena" aria-label="Игровая площадка">
+        <div class="court">
+          <div class="score" aria-label="Счёт">
+            <div class="team"><span><i></i> <b id="player-team">Вы</b></span><strong id="player-score">0</strong><small id="player-serve">Подача</small></div>
+            <div class="team rival"><span><i></i> <b id="bot-team">Компьютер</b></span><strong id="bot-score">0</strong><small id="bot-serve" hidden>Подача</small></div>
+          </div>
+          <div class="shot-row" aria-label="Последние удары">
+            <div class="shot" id="player-shot"><span id="player-shot-name">Ваш удар</span><strong>—</strong></div>
+            <div class="shot" id="bot-shot"><span id="bot-shot-name">Удар компьютера</span><strong>—</strong></div>
+          </div>
+          <p class="turn" id="doubles-turn" hidden></p>
+          <div class="table-space">
+            <p id="queued-spin" role="status" hidden></p>
+            <canvas id="table" width="640" height="704" tabindex="0" aria-label="Игровой стол" aria-describedby="controls-help">Для игры нужен браузер с поддержкой Canvas.</canvas>
+          </div>
+          <div class="action-row">
+            <button type="button" class="action" id="start">Подать мяч</button>
+            <button type="button" id="pause" disabled>Пауза</button>
+            <button type="button" id="fullscreen" aria-pressed="false">На весь экран</button>
+          </div>
+          <p id="status" role="status">Ваша подача. Щёлкните за торцом стола или нажмите «Подать мяч».</p>
+        </div>
+        <aside class="panel" aria-label="Управление">
+          <label class="difficulty">Формат
+            <select id="format"><option value="singles">Одиночная</option><option value="doubles">Парная</option></select>
+          </label>
+          <label class="difficulty">Сложность
+            <select id="difficulty"><option value="easy">Лёгкая</option><option value="normal" selected>Средняя</option><option value="hard">Сложная</option></select>
+          </label>
+          <p id="doubles-help" hidden>Вы — №1, ваш партнёр — №2. Соперники — №3 и №4. Яркое кольцо отмечает ракетку, чей сейчас ход. При смене сторон камера остаётся за вашей парой.</p>
+          <fieldset>
+            <legend>Вращение</legend>
+            <div class="spin-options">
+              <button type="button" data-spin="auto" aria-pressed="true">Движением</button>
+              <button type="button" data-spin="flat" aria-pressed="false">Прямой</button>
+              <button type="button" data-spin="side" aria-pressed="false">Боковое</button>
+              <button type="button" data-spin="top" aria-pressed="false">Топспин</button>
+              <button type="button" data-spin="back" aria-pressed="false">Подрезка</button>
+            </div>
+          </fieldset>
+          <ul class="spin-legend" aria-label="Цвет мяча по вращению">
+            <li data-spin="flat">Прямой</li><li data-spin="back">Подрезка</li><li data-spin="left">Влево</li>
+            <li data-spin="right">Вправо</li><li data-spin="top">Верхнее</li>
+          </ul>
+          <p id="spin-help">Дождитесь отскока. Для топспина подведите ракетку к мячу движением к сетке, для подрезки — движением к себе. Влево и вправо дают боковое вращение. Диагональное движение сочетает два вращения. Если остановить ракетку заранее, игра не учтёт жест.</p>
+          <p id="wheel-help">Можно выбрать следующий удар колёсиком над столом во время розыгрыша. Вверх — топспин, вниз — подрезка. Движение вбок может добавить боковое вращение.</p>
+          <details id="controls-help">
+            <summary>Как отбивать мяч</summary>
+            <p>Мышью наведите ракетку на мяч. На телефоне ведите пальцем по полю. Ракетка ударит сама, когда коснётся мяча после отскока. Место контакта на ракетке задаёт направление. Жёлтое кольцо показывает место отскока. После отскока можно принять мяч за торцом стола. Во время розыгрыша мышь продолжает двигать ракетку влево и вправо чуть ниже игрового поля.</p>
+            <p><strong>Левая кнопка мыши.</strong> Для подачи встаньте за ближним торцом и щёлкните по полю. В паре подавайте справа. Чтобы начать приём, поставьте ракетку в удобную точку и щёлкните. Во время розыгрыша щелчок готовит сильный удар, повторный щелчок отменяет его. Бейте центром ракетки: удар краем легче уходит в аут.</p>
+            <p>С клавиатуры выберите поле клавишей Tab, двигайте ракетку стрелками, пробелом начинайте розыгрыш.</p>
+          </details>
+          <details class="equipment">
+            <summary>Накладки ракеток</summary>
+            <p>Справа игрок бьёт красной стороной, слева — чёрной. При подрезке видна рабочая сторона, при плоском ударе и топспине — обратная. Большой палец лежит на красной накладке, указательный — на чёрной. Короткие шипы слабее закручивают мяч и меньше реагируют на входящее вращение.</p>
+            <div class="equipment-options">
+              <fieldset><legend>№1 · Вы</legend>
+                <label>Красная<select data-rubber="1:red" aria-label="№1, красная сторона, удар справа"><option value="smooth">Гладкая</option><option value="short">Короткие шипы</option></select></label>
+                <label>Чёрная<select data-rubber="1:black" aria-label="№1, чёрная сторона, удар слева"><option value="smooth">Гладкая</option><option value="short">Короткие шипы</option></select></label>
+              </fieldset>
+              <fieldset><legend>№2 · Партнёр · парная</legend>
+                <label>Красная<select data-rubber="2:red" aria-label="№2, красная сторона, удар справа"><option value="smooth">Гладкая</option><option value="short">Короткие шипы</option></select></label>
+                <label>Чёрная<select data-rubber="2:black" aria-label="№2, чёрная сторона, удар слева"><option value="smooth">Гладкая</option><option value="short">Короткие шипы</option></select></label>
+              </fieldset>
+              <fieldset><legend>№3 · Соперник</legend>
+                <label>Красная<select data-rubber="3:red" aria-label="№3, красная сторона, удар справа"><option value="smooth">Гладкая</option><option value="short">Короткие шипы</option></select></label>
+                <label>Чёрная<select data-rubber="3:black" aria-label="№3, чёрная сторона, удар слева"><option value="smooth">Гладкая</option><option value="short">Короткие шипы</option></select></label>
+              </fieldset>
+              <fieldset><legend>№4 · Соперник · парная</legend>
+                <label>Красная<select data-rubber="4:red" aria-label="№4, красная сторона, удар справа"><option value="smooth">Гладкая</option><option value="short">Короткие шипы</option></select></label>
+                <label>Чёрная<select data-rubber="4:black" aria-label="№4, чёрная сторона, удар слева"><option value="smooth">Гладкая</option><option value="short">Короткие шипы</option></select></label>
+              </fieldset>
+            </div>
+          </details>
+          <div class="panel-buttons">
+            <button type="button" class="reset" id="reset">Начать заново</button>
+            <button type="button" id="sound" aria-pressed="true">Звук</button>
+          </div>
+        </aside>
+      </div>
+      <noscript><p>Для игры включите JavaScript. Правила доступны ниже.</p></noscript>
+    </section>
+    <section id="rules" class="rules" aria-labelledby="rules-title">
+      <h2 id="rules-title">Правила настольного тенниса</h2>
+      <div class="facts">
+        <div><strong>2,74 × 1,525 м</strong><span>Игровая поверхность</span></div>
+        <div><strong>15,25 см</strong><span>Высота сетки</span></div>
+        <div><strong>11 очков</strong><span>С перевесом в два</span></div>
+      </div>
+      <div class="rulebook">
+        <details open><summary>Подача</summary><p>Положите мяч на открытую неподвижную ладонь. Подбросьте его почти вертикально, без вращения, минимум на 16 см. Ударьте по падающему мячу. До удара держите мяч над уровнем стола, за задней линией и на виду у соперника. Он должен отскочить сначала на вашей половине, затем на половине соперника. В одиночной игре можно подавать в любую часть половины соперника.</p></details>
+        <details open><summary>Возврат и розыгрыш</summary><p>Дождитесь отскока на своей половине и верните мяч так, чтобы он коснулся половины соперника. Если мяч дважды отскочил у вас, вы его пропустили. Попадание в верхнюю кромку стола засчитывается. Касание вертикального борта считается аутом.</p></details>
+        <details><summary>Касание сетки</summary><p>Если подача задела сетку и в остальном была правильной, её повторяют с тем же счётом. Если мяч после касания не попал на половину принимающего, подающий проигрывает очко. При обычном возврате мяч может задеть сетку. Если он попал на половину соперника, розыгрыш продолжается.</p></details>
+        <details><summary>Счёт и смена подачи</summary><p>Каждый завершённый розыгрыш приносит одно очко. Партию выигрывает тот, кто набрал минимум 11 очков с перевесом в два. Подача меняется через каждые два очка. При 10:10 и дальше игроки подают по очереди после каждого очка. Матч состоит из нечётного числа партий. В следующей партии первым подаёт тот, кто принимал первым в предыдущей.</p></details>
+        <details><summary>Парная игра</summary><p>Подающий направляет мяч из своей правой половины в правую половину принимающих по диагонали. После подачи участники розыгрыша бьют строго по очереди: подающий, принимающий, партнёр подающего, партнёр принимающего. При смене подачи подаёт предыдущий принимающий, а принимает партнёр предыдущего подающего. В решающей партии, когда одна пара набирает 5 очков, пары меняются сторонами, а следующая принимающая пара меняет принимающего.</p></details>
+        <details><summary>Как работает вращение</summary><p><strong>Боковое вращение</strong> искривляет полёт и меняет направление после отскока. <strong>Топспин</strong> быстрее опускает мяч на стол, после отскока он уходит вперёд. При <strong>подрезке</strong> мяч дольше держится в воздухе и теряет скорость после отскока. В мини-игре вращение можно задать движением ракетки в момент контакта или выбрать тип удара кнопкой. Подача запускается кнопкой, а розыгрыш ведётся с автоударом.</p></details>
+      </div>
+      <p class="source">Правила пересказаны по разделу 2 «Правил настольного тенниса» ITTF, редакция 2026 года.</p>
+    </section>
+  </main>
+  <footer class="wrap footer"><a href="#play">↑ Вернуться к игре</a></footer>
+</body>
+</html>
