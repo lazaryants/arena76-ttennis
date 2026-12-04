@@ -1,3 +1,4 @@
+import {rotatePartner,resetRotation} from './shared/court.mjs';
 import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs';
 (() => {
   'use strict';
@@ -599,6 +600,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     if (phase !== 'ready') return;
     const sign = signOf(server);
     brush.length=0;
+    if (doubles) resetRotation(paddles[2]);
     const mouseServe = fromMouse && server === 0;
     const servingPaddle = paddles[server];
     if (mouseServe) {
@@ -794,6 +796,13 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     for (let id = 1; id < (doubles ? paddles.length : 2); id++) {
       const robot = paddles[id];
       const sign = signOf(id);
+      if (id === 2) {
+        if (receiver !== id || (!ball.serveStage && !canTrack)) {
+          rotatePartner(robot,player,1,ball.hitter === 0 || receiver === id,dt);
+          continue;
+        }
+        resetRotation(robot);
+      }
       const samePair = doubles && teamOf(id) === teamOf(receiver);
       const idleLane = samePair && id !== receiver ? (paddles[receiver].x >= 0 ? -.82 : .82)
         : sign * (id >= 2 ? -.52 : .52);
@@ -817,6 +826,9 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     if (network || !ball) return;
     const b = ball;
     if (b.toss) {
+      if (doubles && (server === 0 || firstReceiver === 0)) {
+        rotatePartner(paddles[2],player,1,false,dt);
+      }
       updateServeToss(b, dt);
       return;
     }
@@ -1388,7 +1400,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
         const title = team ? '№'+numbers[id] : playerName(id);
         ctx.font = 'bold 15px system-ui';
         const w = Math.ceil(ctx.measureText(title).width)+18;
-        return {id,title,w,x:clamp(px,w/2+3,637-w/2),y:clamp(py+dir*26,15,619)};
+        return {id,title,w,x:clamp(px,w/2+3,637-w/2),y:clamp(py+(py < 39 ? 26 : dir*26),15,619)};
       });
       const [a,b] = labels;
       if (Math.abs(a.x-b.x) < (a.w+b.w)/2+6 && Math.abs(a.y-b.y)<47) {

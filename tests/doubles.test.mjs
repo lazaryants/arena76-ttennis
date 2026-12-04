@@ -138,3 +138,32 @@ test('online pairs: switch teams, fill four seats, reject fifth, preserve score 
   const after=await wait(a,x=>x.match?.bots[2]);
   assert.deepEqual(after.match.score,[1,0]);
 });
+
+test('mixed pairs clear the lane early, hold their wing and recover on the human hit',()=>{
+  for (const human of [0,1,2,3]) {
+    const bot=human^2, dir=human%2 ? -1 : 1;
+    const m=newMatch(true,[0,1,2,3].map(i=>i===bot));
+    const p=m.paddles[bot], player=m.paddles[human];
+    Object.assign(p,{x:-.4*dir,y:dir*.85});
+    Object.assign(player,{x:0,y:dir*1.3});
+    const shot=h=>{
+      m.ball={hitter:h,x:0,y:0,z:1,vx:0,vy:0,vz:0,ax:0,gravity:1,bounced:false};
+    };
+    shot(bot);
+    for(let k=0;k<50;k++) step(m,1/120);
+    assert.ok(p.y*dir>1.95 && p.x*dir<-.85);
+    shot(nextSeat(m,bot));
+    assert.equal(nextSeat(m,m.ball.hitter),human);
+    for(let k=0;k<60;k++) {
+      player.x=.63*Math.sin(k*.2);
+      step(m,1/120);
+      assert.ok(p.x*dir<-.85 && p.y*dir>1.95);
+    }
+    player.x=.5*dir;
+    shot(human);
+    step(m,1/120);
+    assert.ok(p.y*dir<2.04 && p.x*dir>-.94);
+    for(let k=0;k<35;k++) step(m,1/120);
+    assert.ok(Math.abs(p.x)<.2 && Math.abs(p.y*dir-1.32)<.01);
+  }
+});

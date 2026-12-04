@@ -1,5 +1,5 @@
 import {tossTime,tossHeight,servePlan,reach} from '../frontend/shared/serve.mjs';
-import { orientMotion } from '../frontend/shared/court.mjs';
+import { orientMotion, rotatePartner, resetRotation } from '../frontend/shared/court.mjs';
 
 const sign = i => i % 2 === 0 ? 1 : -1;
 const clip = (x, min, max) => Math.max(min, Math.min(max, x));
@@ -23,6 +23,8 @@ export function nextSeat(m,h) {
 
 export function changeSeat(m,i,bot) {
   m.bots[i]=bot;
+  resetRotation(m.paddles[i]);
+  if (m.doubles) resetRotation(m.paddles[i^2]);
   Object.assign(m.paddles[i],{side:0,vertical:0,power:false,short:false});
   if (m.phase!=='live') m.ready=[...m.bots];
 }
@@ -34,6 +36,13 @@ function moveBots(m,dt) {
     if (!m.bots[i]) continue;
     const p=m.paddles[i], dir=sign(i);
     if (b.toss && i===b.hitter) continue;
+    const partner=i^2;
+    if (!m.bots[partner] && i!==next) {
+      p.tracking=null;
+      rotatePartner(p,m.paddles[partner],dir,b.hitter===partner && !b.toss,dt);
+      continue;
+    }
+    resetRotation(p);
     let x=dir*(i<2 ? .52:-.52), y=dir*1.72;
     if (i===next) {
       x=dir*.43; y=dir*1.3;
@@ -68,7 +77,10 @@ export function input(m, i, msg) {
     if (m.phase === 'finished') Object.assign(m,newMatch(m.doubles,m.bots),{ready:m.ready.map(()=>true)});
     const h=m.server, dir=sign(h), p=m.paddles[h];
     const x=m.doubles && m.bots[h] ? dir*.43 : clip(p.x,-.70,.70);
-    for (const paddle of m.paddles) paddle.tracking=null;
+    for (const paddle of m.paddles) {
+      paddle.tracking=null;
+      resetRotation(paddle);
+    }
     if (m.bots[h]) {
       p.vertical=Math.random()*.9-.45;
       p.side=Math.random()*.7-.35;
