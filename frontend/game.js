@@ -13,7 +13,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   const shotLabels = [byId('player-shot'), byId('bot-shot')];
   const queuedSpin = byId('queued-spin');
   const view = byId('paddle-view');
-  const viewKey = 'arena76.dev.paddleView';
+  const viewKey = 'arena76.stable.paddleView';
   try { view.value = localStorage.getItem(viewKey) === 'classic' ? 'classic' : 'bars'; } catch {}
   let bars = view.value === 'bars';
   byId('bar-help').hidden = !bars;

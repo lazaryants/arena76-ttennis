@@ -5,14 +5,15 @@ import { pathToFileURL } from 'node:url';
 import {newMatch, input, step} from './match.mjs';
 import { WebSocketServer } from 'ws';
 
-export function createGameServer(origin = 'https://ttennis.arena76.top') {
+export function createGameServer(origin = 'https://ttennis.arena76.top', production = false) {
+  const base = production ? '/' : '/dev/';
   const files = new Map();
   for (const name of ['index.html','game.js','style.css','lobby.js','shared/court.mjs','shared/serve.mjs']) {
     const type = name.endsWith('.html') ? 'text/html' : name.endsWith('.css') ? 'text/css' : 'text/javascript';
-    files.set('/dev/' + name, [type, readFileSync(new URL('../frontend/' + name, import.meta.url))]);
+    files.set(base + name, [type, readFileSync(new URL('../frontend/' + name, import.meta.url))]);
   }
-  files.set('/dev/', files.get('/dev/index.html'));
-  files.set('/dev/health', ['application/json', '{"ok":true,"mode":"dev"}']);
+  files.set(base, files.get(base + 'index.html'));
+  files.set(base+'health', ['application/json', JSON.stringify({ok:true,mode:production?'stable':'dev'})]);
   const server = createServer((req,res) => {
     const item = files.get(req.url.split('?')[0]);
     if (!item || !['GET','HEAD'].includes(req.method)) return res.writeHead(404).end();
@@ -42,7 +43,7 @@ export function createGameServer(origin = 'https://ttennis.arena76.top') {
     }, 1000/40);
   }
   server.on('upgrade', (req,socket,head) => {
-    if (req.url !== '/dev/ws' || req.headers.origin !== origin || wss.clients.size >= 128)
+    if (req.url !== base+'ws' || req.headers.origin !== origin || wss.clients.size >= 128)
       return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     wss.handleUpgrade(req,socket,head,ws => {
       let id, count = 0, since = Date.now();
@@ -88,4 +89,7 @@ export function createGameServer(origin = 'https://ttennis.arena76.top') {
   return server;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  createGameServer().listen(8010,'127.0.0.1');
+{
+  const production = process.env.TTENNIS_MODE === 'stable';
+  createGameServer(undefined,production).listen(production ? 8011 : 8010,'127.0.0.1');
+}

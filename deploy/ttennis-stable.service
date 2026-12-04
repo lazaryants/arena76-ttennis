@@ -1,0 +1,18 @@
+[Unit]
+Description=Arena76 table tennis multiplayer
+After=network.target
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/ttennis/stable
+Environment=TTENNIS_MODE=stable
+ExecStart=/opt/ttennis/stable/node /opt/ttennis/stable/backend/server.mjs
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
