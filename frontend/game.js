@@ -1,3 +1,4 @@
+import {bindPad} from './touchpad.mjs';
 import {rotatePartner,resetRotation} from './shared/court.mjs';
 import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs';
 (() => {
@@ -13,6 +14,8 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   const status = byId('status');
   const shotLabels = [byId('player-shot'), byId('bot-shot')];
   const queuedSpin = byId('queued-spin');
+  const nextSpin = [...document.querySelectorAll('[data-next]')];
+  const padHint = byId('pad-hint');
   const view = byId('paddle-view');
   const viewKey = 'arena76.dev.paddleView';
   try { view.value = localStorage.getItem(viewKey) === 'classic' ? 'classic' : 'bars'; } catch {}
@@ -307,6 +310,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   }
 
   function showQueuedShot() {
+    for (const button of nextSpin) button.setAttribute('aria-pressed',String(armedShot===button.dataset.next));
     queuedSpin.hidden = !powerArmed && !armedShot;
     queuedSpin.textContent = powerArmed
       ? 'Сильный удар' + (armedShot ? ' · ' + names[armedShot] : '')
@@ -351,6 +355,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   }
 
   function reset() {
+    clearQueuedShot();
     score = [0, 0];
     server = 0;
     firstReceiver = 1;
@@ -359,7 +364,6 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     ball = null;
     marks = [];
     trail = [];
-    clearQueuedShot();
     showShot(0, null);
     showShot(1, null);
     positionPaddles();
@@ -367,7 +371,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     lastMotion = -Infinity;
     updateScore();
     updateButtons();
-    say('Ваша подача. Щёлкните за торцом стола или нажмите «Подать мяч».');
+    say(matchMedia('(any-pointer:coarse)').matches ? 'Ваша подача. Коснитесь тачпада или нажмите «Подать мяч».' : 'Ваша подача. Щёлкните за торцом стола или нажмите «Подать мяч».');
     requestFrame();
   }
 
@@ -440,7 +444,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   }
   const brush = [];
   function serveSide() {
-    if (mode==='flat') return 0;
+    if (armedShot==='flat' || (!armedShot && mode==='flat')) return 0;
     while (brush.length && clock-brush[0].time>.22) brush.shift();
     return brush.length ? brushSide(player.x-brush[0].x) : 0;
   }
@@ -516,7 +520,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
         lastMotion=-Infinity;
       }
       if (phase!==m.phase) {
-        clearQueuedShot();
+        if (m.phase!=='live' || phase!=='ready') clearQueuedShot();
         trail=[];
         if (m.phase==='live') {
           marks=[];
@@ -628,7 +632,6 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     unlockSound();
     marks = [];
     trail = [];
-    clearQueuedShot();
     showShot(0, null);
     showShot(1, null);
     planBot();
@@ -680,10 +683,11 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   }
 
   function playerSpin() {
+    if (armedShot==='flat') return {side:0,vertical:0};
     const motion = gestureSpin();
     const verticalChoice = armedShot ?? mode;
     return {
-      side: mode === 'auto' || mode === 'side' ? motion.side : 0,
+      side: armedShot || mode === 'auto' || mode === 'side' ? motion.side : 0,
       vertical: verticalChoice === 'top' ? 1 : verticalChoice === 'back' ? -1
         : mode === 'auto' ? motion.vertical : 0
     };
@@ -1445,6 +1449,11 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   }
 
   function render() {
+    const hint = phase==='paused' ? 'Пауза' : phase==='finished' ? 'Тап — новая партия'
+      : phase!=='live' ? (start.disabled ? start.textContent : 'Тап — подача или приём')
+      : serving() ? 'Ведите вбок для прицеливания'
+      : powerArmed ? 'Тап — отменить усиление' : 'Тап — сильный удар';
+    if (padHint.textContent!==hint) padHint.textContent=hint;
     const serviceHalves = doubles && phase !== 'finished' && (!ball || ball.toss);
     ctx.drawImage(courtLayer(serviceHalves ? 'service' : 'table'), 0, 0);
     for (const mark of marks) {
@@ -1566,6 +1575,34 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     serve(true);
   }
 
+  let padStart;
+  bindPad(byId('touchpad'), (dx,dy,event,down) => {
+    if (phase==='paused' || touch) return;
+    if (padStart!==down) {
+      padStart=down;
+      lastPointer={time:down};
+    }
+    // Network play already samples this position at 40 Hz.
+    trackPointer(event,{x:player.x+dx,y:player.y+dy});
+  }, () => {
+    if (phase==='paused' || serving() || touch) return;
+    if (phase!=='live') {
+      if (!start.disabled) serve();
+      return;
+    }
+    powerArmed=!powerArmed;
+    showQueuedShot();
+    sendPaddle();
+  });
+  for (const button of nextSpin) {
+    button.addEventListener('click', () => {
+      if (phase==='paused' || phase==='finished') return;
+      armShot(armedShot===button.dataset.next ? null : button.dataset.next);
+      sendPaddle();
+      requestFrame();
+    });
+  }
+
   canvas.addEventListener('pointerdown', event => {
     if (event.pointerType === 'mouse') {
       if (!touch) mouseAction(event);
@@ -1639,7 +1676,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     document.documentElement.classList.toggle('tt-expanded', active);
     arena.classList.toggle('is-immersive', active);
     fullscreen.setAttribute('aria-pressed', String(active));
-    fullscreen.textContent = active ? 'Выйти из полного экрана' : 'На весь экран';
+    fullscreen.textContent = active ? (matchMedia('(any-pointer:coarse)').matches ? 'Свернуть' : 'Выйти из полного экрана') : 'На весь экран';
     for (const element of document.querySelectorAll('body > header, .intro, #rules, body > footer')) {
       element.inert = active;
     }
@@ -1705,5 +1742,6 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && phase === 'live') togglePause();
   });
+  if (matchMedia('(any-pointer:coarse)').matches) say('Ваша подача. Коснитесь тачпада или нажмите «Подать мяч».');
   requestFrame();
 })();

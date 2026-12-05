@@ -7,7 +7,7 @@ import { WebSocketServer } from 'ws';
 
 export function createGameServer(origin = 'https://ttennis.arena76.top') {
   const files = new Map();
-  for (const name of ['index.html','game.js','style.css','lobby.js','shared/court.mjs','shared/serve.mjs']) {
+  for (const name of ['index.html','game.js','style.css','lobby.js','touchpad.mjs','shared/court.mjs','shared/serve.mjs']) {
     const type = name.endsWith('.html') ? 'text/html' : name.endsWith('.css') ? 'text/css' : 'text/javascript';
     files.set('/dev/' + name, [type, readFileSync(new URL('../frontend/' + name, import.meta.url))]);
   }
