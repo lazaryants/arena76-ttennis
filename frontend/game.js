@@ -1,6 +1,6 @@
 import {bindPad} from './touchpad.mjs';
 import {rotatePartner,resetRotation,faceTilt,serveTilt,recoverTilt} from './shared/court.mjs';
-import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs';
+import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/serve.mjs';
 (() => {
   'use strict';
 
@@ -20,11 +20,14 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   const viewKey = 'arena76.dev.paddleView';
   try {
     const saved=localStorage.getItem(viewKey);
-    if (saved==='classic' || saved==='level') view.value=saved;
+    if (saved==='classic' || saved==='level' || saved==='manual') view.value=saved;
   } catch {}
+  byId('shift-help').hidden=view.value!=='manual';
   let bars = view.value !== 'classic';
   byId('bar-help').hidden = !bars;
   view.addEventListener('change', () => {
+    releaseAim();
+    byId('shift-help').hidden=view.value!=='manual';
     bars = view.value !== 'classic';
     byId('bar-help').hidden = !bars;
     try { localStorage.setItem(viewKey, view.value); } catch {}
@@ -239,6 +242,22 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   let botMiss = false;
   let armedShot = null;
   let powerArmed = false;
+  let mouseX=null, aimOrigin=null, offsetX=0;
+  function releaseAim() {
+    if (aimOrigin!==null) {
+      aimOrigin=null;
+      player.manual=null;
+      lastPointer=null;
+      sendPaddle();
+      requestFrame();
+    }
+  }
+  function clearMouse() {
+    releaseAim();
+    mouseX=null;
+    offsetX=0;
+    lastPointer=null;
+  }
   let clock = 0;
   let touch = null;
   let lastPointer = null;
@@ -358,6 +377,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   }
 
   function reset() {
+    clearMouse();
     clearQueuedShot();
     score = [0, 0];
     server = 0;
@@ -462,7 +482,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   let network = null;
   function sendPaddle() {
     if (!network || network.waiting) return;
-    network.send({type:'move',x:player.x,y:player.y,...(serving() ? {side:serveSide(),vertical:serveChoice()} : playerSpin()),power:powerArmed,
+    network.send({type:'move',manual:player.manual,x:player.x,y:player.y,...(serving() ? {side:serveSide(),vertical:serveChoice()} : playerSpin()),power:powerArmed,
       short:rubberName(0,workingFaceIsRed(player))==='short'});
   }
   const equipment=[...document.querySelectorAll('.equipment-options fieldset')];
@@ -511,6 +531,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
       for (let i=0;i<m.paddles.length;i++) {
         if (i===seat && !network.waiting) continue;
         const remote=m.paddles[i], local=paddles[i^seat];
+        local.manual=remote.manual;
         local.x=dir*remote.x;
         local.y=dir*remote.y;
       }
@@ -653,7 +674,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     b.toss=null;
     if (b.hitter===0) {
       const vertical=serveSpin();
-      const plan=servePlan(b.x,player.x,vertical,doubles);
+      const plan=servePlan(b.x,player.x,vertical,doubles,player.manual);
       b.serveTarget=plan.target;
       b.depth=plan.depth;
       b.duration=plan.duration;
@@ -670,7 +691,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
       paddles[b.hitter].stroke={pitch:0,time:clock,x:b.x,y:b.y};
     }
     const dir=signOf(b.hitter);
-    paddles[b.hitter].stroke.tilt=serveTilt(dir*b.x,b.y,dir*b.serveTarget,b.depth ?? 1);
+    paddles[b.hitter].stroke.tilt=paddles[b.hitter].manual!=null ? paddles[b.hitter].manual*Math.PI/15 : serveTilt(dir*b.x,b.y,dir*b.serveTarget,b.depth ?? 1);
     showTurn();
     aim(b,toss.firstX,signOf(b.hitter)*.66,.32,b.spin,{gravity:6.7});
     impactSound('racket', 2.5);
@@ -718,7 +739,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     const vertical = spin.vertical * rubber.grip;
     const incoming = ball.spin ?? { side: 0, vertical: 0 };
     const receiver = paddles[nextHitter(who)];
-    const targetX = who === 0 ? contact * .76 : clamp(-receiver.x * .50 + randomOffset(.39), -.69, .69);
+    const targetX = who === 0 ? (player.manual ?? contact) * .76 : clamp(-receiver.x * .50 + randomOffset(.39), -.69, .69);
     const edgeSpread = powerful ? POWER_EDGE_SPREAD * contact ** 3 : 0;
     const x = targetX + edgeSpread + incoming.side * .18 * rubber.response;
     const sign = signOf(who);
@@ -741,7 +762,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     impactSound('racket', powerful ? Math.hypot(ball.vx, ball.vy, ball.vz) : incomingSpeed);
     paddle.stroke = {
       pitch: spin.vertical, time: clock, red: workingRed, edge: contact,
-      tilt:faceTilt(sign,approach,ball),
+      tilt:paddle.manual==null ? faceTilt(sign,approach,ball) : paddle.manual*Math.PI/15,
       contact: { x: hitX, y: ball.y, z: ball.z }
     };
     ball.powerful = powerful;
@@ -1227,7 +1248,12 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   // the visible horizontal reach so a player can still aim with either edge.
   function barPose(id) {
     const p=paddles[id], dir=signOf(id);
-    if (view.value!=='bars' || !ball) return null;
+    if (view.value==='level') return null;
+    if (p.manual!=null) {
+      const edge=ball?.toss && ball.hitter===id ? clamp((ball.x-p.x)/reach,-1,1) : 0;
+      return {edge,angle:p.manual*Math.PI/15};
+    }
+    if (!ball) return null;
     if (ball.toss && ball.hitter===id) {
       const plan=servePlan(dir*ball.x,dir*p.x,serving()?serveSpin():0,doubles);
       const target=!network && id!==0 ? dir*ball.serveTarget : plan.target;
@@ -1337,7 +1363,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     // Keep the far toss inside the short area behind the far baseline.
     const y = ball.toss && ball.y<0 ? sy-ball.z*Math.min(143,(sy-12)/1.12) : rawY;
     if (serving()) {
-      const plan=servePlan(ball.x,player.x,serveSpin(),doubles);
+      const plan=servePlan(ball.x,player.x,serveSpin(),doubles,player.manual);
       const [tx,ty]=project(plan.target,-plan.depth);
       const [,py]=project(ball.x,ball.y,PADDLE_HEIGHT);
       ctx.save();
@@ -1583,6 +1609,23 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     requestFrame();
   }
 
+  // Shift borrows horizontal motion for aim. Ease out the cursor offset
+  // over subsequent travel instead of jumping or generating a spin on release.
+  window.addEventListener('keydown', e => {
+    if (e.key==='Shift' && !e.repeat && view.value==='manual' && mouseX!==null &&
+        !touch && phase!=='paused' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      aimOrigin=mouseX;
+      player.manual=0;
+      lastMotion=-Infinity;
+      brush.length=0;
+      requestFrame();
+      sendPaddle();
+    }
+  });
+  window.addEventListener('keyup', e => {
+    if (e.key==='Shift' && !e.shiftKey) releaseAim();
+  });
+
   // Follow the mouse across the lower edge during a rally, without capturing the page.
   window.addEventListener('pointermove', event => {
     if (event.pointerType !== 'mouse' || touch) return;
@@ -1593,9 +1636,21 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     const below = phase === 'live' && lastPointer && event.clientY >= rect.bottom &&
       event.clientY < rect.bottom + LOWER_MOUSE_MARGIN;
     if (withinWidth && (inside || below)) {
-      trackPointer(event, pointerPosition(event, rect, true));
+      const pos=pointerPosition(event,rect,true);
+      const dx=mouseX===null ? 0 : event.clientX-mouseX;
+      mouseX=event.clientX;
+      if (aimOrigin!==null && !event.shiftKey) releaseAim();
+      if (aimOrigin!==null) {
+        player.manual=manualAim((mouseX-aimOrigin)/(rect.width*.085));
+        offsetX=player.x-pos.x;
+        pos.x=player.x;
+      } else if (offsetX) {
+        offsetX*=Math.exp(-Math.abs(dx)/(rect.width*.14));
+        pos.x+=offsetX;
+      }
+      trackPointer(event,pos);
     } else {
-      lastPointer = null;
+      clearMouse();
     }
   }, { capture: true, passive: true });
 
@@ -1608,7 +1663,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     }
     if (phase === 'ready') {
       const position = pointerPosition(event, canvas.getBoundingClientRect(), true);
-      movePlayer(position.x, position.y, 0);
+      movePlayer(aimOrigin===null ? position.x+offsetX : player.x, position.y, 0);
       requestFrame();
       if (server === 0) {
         if (player.y < HALF_LENGTH) {
@@ -1674,16 +1729,17 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     canvas.addEventListener(type, releaseTouch);
   }
-  window.addEventListener('blur', () => { lastPointer = null; });
+  window.addEventListener('blur', clearMouse);
   document.documentElement.addEventListener('pointerleave', event => {
-    if (event.pointerType === 'mouse') lastPointer = null;
+    if (event.pointerType === 'mouse') clearMouse();
   });
 
   window.addEventListener('wheel', event => {
-    if (phase !== 'live' || !event.deltaY || event.ctrlKey) return;
+    const wheel=event.deltaY || (event.shiftKey ? event.deltaX : 0);
+    if (phase !== 'live' || !wheel || event.ctrlKey) return;
     if (!serving() && (event.target !== canvas || mode !== 'auto')) return;
     event.preventDefault();
-    armShot(event.deltaY < 0 ? 'top' : 'back');
+    armShot(wheel < 0 ? 'top' : 'back');
     if (serving()) sendPaddle();
   }, { passive: false });
 
@@ -1704,6 +1760,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   function togglePause() {
     if (network) return;
     if (phase === 'live') {
+      clearMouse();
       phase = 'paused';
       say('Пауза.');
     } else if (phase === 'paused') {

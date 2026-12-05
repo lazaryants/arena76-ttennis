@@ -129,3 +129,15 @@ test('one-second toss, curved serve, sideways kick and rubber grip',()=>{
     assert.ok(m.ball.vx<-.7);
   }
 });
+
+test('manual aim is bounded, optional and keeps doubles serves diagonal',async()=>{
+  const {servePlan,manualAim}=await import('../frontend/shared/serve.mjs');
+  assert.equal(manualAim('1'),null);
+  assert.equal(manualAim(Infinity),null);
+  assert.equal(manualAim(-2),-1);
+  assert.equal(servePlan(0,0,0,false,1).target,.68);
+  assert.equal(servePlan(0,0,0,false,-1).target,-.68);
+  assert.equal(servePlan(0,-.1,0,false,0).target,0);
+  assert.ok(servePlan(0,-.1,0,false,null).target>0);
+  for (const a of [-1,0,1]) assert.ok(servePlan(0,0,0,true,a).target<0);
+});

@@ -183,3 +183,17 @@ test('network contact reports a consistent tilt from both ends of the table',()=
     assert.ok(m.ball.vx*dir>0);
   }
 });
+
+test('Shift steers a centred return in local coordinates at every seat',()=>{
+  for (const id of [0,1,2,3]) for (const manual of [-1,0,1]) {
+    const m=humans(),dir=id%2?-1:1;
+    begin(m);
+    Object.assign(m.paddles[id],{x:0,y:dir});
+    m.ball={x:0,y:dir,z:.15,hitter:[3,0,1,2][id],bounced:true,vx:0,vy:3*dir,spin:{side:0,vertical:0}};
+    input(m,id,{type:'move',x:0,y:1,side:0,vertical:0,manual});
+    assert.equal(m.ball.hitter,id);
+    assert.ok(Math.sign(m.ball.vx*dir)===manual);
+    assert.equal(m.events.at(-1).edge,0);
+    assert.equal(m.events.at(-1).tilt,manual*Math.PI/15);
+  }
+});
