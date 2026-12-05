@@ -1,5 +1,6 @@
+import {recordTravel,readSwing,swingShot} from './shared/swing.mjs';
 import {bindPad} from './shared/touchpad.mjs';
-import {rotatePartner,resetRotation} from './shared/court.mjs';
+import {rotatePartner,resetRotation,faceTilt,serveTilt,recoverTilt} from './shared/court.mjs';
 import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs';
 (() => {
   'use strict';
@@ -16,6 +17,16 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   const queuedSpin = byId('queued-spin');
   const nextSpin = [...document.querySelectorAll('[data-next]')];
   const padHint = byId('pad-hint');
+  const travel=[];
+  const swingMode=byId('swing-mode');
+  try { if (localStorage.getItem('arena76.stable.swing')==='off') swingMode.value='off'; } catch {}
+  swingMode.addEventListener('change',()=>{
+    travel.length=0;
+    try { localStorage.setItem('arena76.stable.swing',swingMode.value); } catch {}
+  });
+  function currentSwing() {
+    return travel.length && phase==='live' && swingMode.value==='on' ? readSwing(travel,performance.now(),serving()) : null;
+  }
   const bars = true;
   const difficulty = byId('difficulty');
   const format = byId('format');
@@ -225,6 +236,10 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   let botMiss = false;
   let armedShot = null;
   let powerArmed = false;
+  function clearMouse() {
+    travel.length=0;
+    lastPointer=null;
+  }
   let clock = 0;
   let touch = null;
   let lastPointer = null;
@@ -285,13 +300,13 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     });
   }
 
-  function showShot(who, description, edge = null) {
+  function showShot(who, description, edge = null, boosted=false) {
     contacts[teamOf(who)] = edge;
     updateContacts();
     const team = teamOf(who);
     const label = shotLabels[team];
     label.dataset.spin = description?.color ?? '';
-    label.querySelector('strong').textContent = description?.text ?? '—';
+    label.querySelector('strong').textContent = (boosted ? '⚡ ' : '') + (description?.text ?? '—');
     byId(team === 0 ? 'player-shot-name' : 'bot-shot-name').textContent =
       doubles && description ? 'Удар №' + numbers[who]
         : team === 0 ? (doubles ? 'Удар вашей пары' : 'Ваш удар')
@@ -312,6 +327,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   }
 
   function clearQueuedShot() {
+    travel.length=0;
     powerArmed = false;
     armShot(null);
   }
@@ -344,6 +360,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   }
 
   function reset() {
+    clearMouse();
     clearQueuedShot();
     score = [0, 0];
     server = 0;
@@ -448,7 +465,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   let network = null;
   function sendPaddle() {
     if (!network || network.waiting) return;
-    network.send({type:'move',x:player.x,y:player.y,...(serving() ? {side:serveSide(),vertical:serveChoice()} : playerSpin()),power:powerArmed,
+    network.send({type:'move',swing:currentSwing(),x:player.x,y:player.y,...(serving() ? {side:serveSide(),vertical:serveChoice()} : playerSpin()),power:powerArmed,
       short:rubberName(0,workingFaceIsRed(player))==='short'});
   }
   const equipment=[...document.querySelectorAll('.equipment-options fieldset')];
@@ -509,6 +526,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
         lastMotion=-Infinity;
       }
       if (phase!==m.phase) {
+        travel.length=0;
         if (m.phase!=='live' || phase!=='ready') clearQueuedShot();
         trail=[];
         if (m.phase==='live') {
@@ -537,8 +555,8 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
           const who=e.i^seat;
           if (who===0) clearQueuedShot();
           const edge = Number.isFinite(e.edge) ? dir * e.edge : null;
-          paddles[who].stroke={time:clock,edge,pitch:e.vertical,contact:relative(e),red:workingFaceIsRed(paddles[who])};
-          showShot(who,describeSpin({side:e.side*dir,vertical:e.vertical}),edge);
+          paddles[who].stroke={time:clock,edge,tilt:e.tilt,pitch:e.vertical,contact:relative(e),red:workingFaceIsRed(paddles[who])};
+          showShot(who,describeSpin({side:e.side*dir,vertical:e.vertical}),edge,e.boosted);
           trail=[];
           impactSound('racket',ball?.powerful?6:3);
         }
@@ -594,6 +612,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     const sign = signOf(server);
     brush.length=0;
     if (doubles) resetRotation(paddles[2]);
+    travel.length=0;
     const mouseServe = fromMouse && server === 0;
     const servingPaddle = paddles[server];
     if (mouseServe) {
@@ -644,17 +663,20 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
       b.depth=plan.depth;
       b.duration=plan.duration;
       toss.firstX=plan.firstX;
-      const side=serveSide()*rubberTypes[rubberName(0,workingFaceIsRed(player))].grip;
+      const swing=swingShot(serveSide(),0,false,currentSwing(),true);
+      const side=swing.side*rubberTypes[rubberName(0,workingFaceIsRed(player))].grip;
       b.spin={side,vertical};
       b.shot=describeSpin(b.spin).color;
       player.stroke={time:clock,pitch:vertical,edge:plan.edge,x:player.x,y:b.y};
-      showShot(0,describeSpin(b.spin),plan.edge);
+      showShot(0,describeSpin(b.spin),plan.edge,swing.boosted);
       clearQueuedShot();
       lastMotion=-Infinity;
       lastPointer=null;
     } else {
       paddles[b.hitter].stroke={pitch:0,time:clock,x:b.x,y:b.y};
     }
+    const dir=signOf(b.hitter);
+    paddles[b.hitter].stroke.tilt=serveTilt(dir*b.x,b.y,dir*b.serveTarget,b.depth ?? 1);
     showTurn();
     aim(b,toss.firstX,signOf(b.hitter)*.66,.32,b.spin,{gravity:6.7});
     impactSound('racket', 2.5);
@@ -697,7 +719,8 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     const powerful = who === 0 && powerArmed;
     const workingRed = workingFaceIsRed(paddle);
     const rubber = rubberTypes[rubberName(who, workingRed)];
-    const spin = who === 0 ? playerSpin() : robotSpin(botSettings[difficulty.value]);
+    const raw = who === 0 ? playerSpin() : robotSpin(botSettings[difficulty.value]);
+    const spin = swingShot(raw.side,raw.vertical,powerful,who===0 ? currentSwing() : null);
     const side = spin.side * rubber.grip;
     const vertical = spin.vertical * rubber.grip;
     const incoming = ball.spin ?? { side: 0, vertical: 0 };
@@ -710,20 +733,22 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     const depth = clamp(baseDepth + (powerful ? .15 : 0)
       + vertical * .20 - incoming.vertical * .14 * rubber.response, .42, 1.31);
     const normalTime = (clamp(.64 + Math.abs(ball.y) * .12, .68, .94) - vertical * .09) / rubber.pace;
-    const time = powerful ? normalTime * POWER_PACE : normalTime;
+    const time = powerful ? normalTime * POWER_PACE : normalTime / spin.pace;
     const netFraction = Math.abs(ball.y) / (Math.abs(ball.y) + depth);
     const netHeight = ball.z * (1 - netFraction) + BALL_RADIUS * netFraction;
     const gravity = (6.7 + vertical * 1.8) * (powerful ? POWER_GRAVITY_SCALE : 1);
     const arc = gravity * netFraction * (1 - netFraction);
     const clearance = NET + BALL_RADIUS + (powerful ? .008 : .025) - netHeight;
-    const safeTime = (vertical !== 0 || powerful) && arc > 1e-6 && clearance > 0
+    const safeTime = (vertical !== 0 || powerful || spin.pace>1) && arc > 1e-6 && clearance > 0
       ? Math.sqrt(2 * clearance / arc) : time;
+    const approach = {vx:ball.vx,vy:ball.vy};
     const incomingSpeed = Math.hypot(ball.vx ?? 0, ball.vy ?? 0, ball.vz ?? 0);
     aim(ball, x, -sign * depth, Math.max(time, safeTime), { side, vertical },
       { compensation: who === 0 ? .66 : .88, gravity });
     impactSound('racket', powerful ? Math.hypot(ball.vx, ball.vy, ball.vz) : incomingSpeed);
     paddle.stroke = {
       pitch: spin.vertical, time: clock, red: workingRed, edge: contact,
+      tilt:faceTilt(sign,approach,ball),
       contact: { x: hitX, y: ball.y, z: ball.z }
     };
     ball.powerful = powerful;
@@ -734,7 +759,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     ball.serveStage = 0;
     ball.netTouched = false;
     ball.crossed = false;
-    showShot(who, description, contact);
+    showShot(who, description, contact, spin.boosted);
     showTurn();
     trail = [];
     if (who === 0) clearQueuedShot();
@@ -1205,6 +1230,32 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     return { ny, nz, workingVisible: viewDot > 0, projection: -sign * viewDot };
   }
 
+  // The collision area stays fixed. Pivot on the contact mark and preserve
+  // the visible horizontal reach so a player can still aim with either edge.
+  function barPose(id) {
+    const p=paddles[id], dir=signOf(id);
+    if (!ball) return null;
+    if (ball.toss && ball.hitter===id) {
+      const plan=servePlan(dir*ball.x,dir*p.x,serving()?serveSpin():0,doubles);
+      const target=!network && id!==0 ? dir*ball.serveTarget : plan.target;
+      return {edge:dir*plan.edge,angle:serveTilt(dir*ball.x,ball.y,target,plan.depth)};
+    }
+    if (p.stroke && clock-p.stroke.time<.34) {
+      return {edge:p.stroke.edge ?? 0,angle:(p.stroke.tilt || 0)*recoverTilt(clock-p.stroke.time)};
+    }
+    if (ball.toss || ball.serveStage===1 || dir*ball.y<0 || nextHitter(ball.hitter)!==id) return null;
+    const gap=dir*(p.y-ball.y);
+    if (gap<-.14 || gap>.66) return null;
+    const vx=ball.vx*(network && network.seat%2 ? -1 : 1);
+    const t=clamp(gap/Math.max(.1,Math.abs(ball.vy)),0,.16);
+    const x=ball.x+vx*t;
+    const offset=(x-p.x)/PADDLE_X;
+    const edge=clamp(offset,-1,1);
+    const weight=clamp((.66-gap)/.53,0,1)*clamp((1.6-Math.abs(offset))/.6,0,1);
+    const outgoing={vx:edge*.76-x,vy:Math.abs(p.y)+.98-Math.abs(edge)*.17};
+    return {edge,angle:weight*faceTilt(dir,{vx,vy:ball.vy},outgoing)};
+  }
+
   function drawBar(id, active) {
     const p = paddles[id];
     const [x,y] = project(p.x,p.y,PADDLE_HEIGHT);
@@ -1213,6 +1264,14 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     const color = playerColor(id);
     ctx.save();
     ctx.translate(x,y);
+    const pose=barPose(id);
+    if (pose?.angle) {
+      const pivot=half*pose.edge;
+      ctx.translate(pivot,0);
+      ctx.rotate(pose.angle);
+      ctx.scale(1/Math.cos(pose.angle),1);
+      ctx.translate(-pivot,0);
+    }
     ctx.beginPath();
     ctx.roundRect(-half,-h/2,half*2,h,4);
     ctx.fillStyle = color;
@@ -1390,10 +1449,14 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
       const labels = [team, team+2].map(id => {
         const p = paddles[id];
         const [px,py] = project(p.x,p.y,PADDLE_HEIGHT);
+        const pose=bars && barPose(id);
+        const slope=pose ? Math.tan(pose.angle)*PADDLE_X*scaleAt(p.y) : 0;
+        const labelDir=py<39 ? 1 : dir;
+        const clearance=Math.abs(slope)-labelDir*slope*(pose?.edge ?? 0);
         const title = team ? '№'+numbers[id] : playerName(id);
         ctx.font = 'bold 15px system-ui';
         const w = Math.ceil(ctx.measureText(title).width)+18;
-        return {id,title,w,x:clamp(px,w/2+3,637-w/2),y:clamp(py+(py < 39 ? 26 : dir*26),15,619)};
+        return {id,title,w,x:clamp(px,w/2+3,637-w/2),y:clamp(py+labelDir*(26+clearance),15,619)};
       });
       const [a,b] = labels;
       if (Math.abs(a.x-b.x) < (a.w+b.w)/2+6 && Math.abs(a.y-b.y)<47) {
@@ -1519,6 +1582,10 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   function trackPointer(event, position, offsetX = 0, offsetY = 0) {
     const x = clamp(position.x + offsetX, -1.17, 1.17);
     const y = clamp(position.y + offsetY, .18, PLAYER_REACH);
+    if (event.pointerType==='mouse' && phase==='live' && swingMode.value==='on' && lastPointer) {
+      const endX=serving() ? clamp(x,ball.x-reach,ball.x+reach) : x;
+      recordTravel(travel,event.timeStamp,endX-player.x,serving()?0:y-player.y,event.timeStamp-lastPointer.time);
+    } else travel.length=0;
     const elapsed = lastPointer ? clamp((event.timeStamp - lastPointer.time) / 1000, .009, .04) : 0;
     const vx = elapsed ? clamp((x - player.x) / elapsed, -5, 5) : 0;
     const vy = elapsed ? clamp((y - player.y) / elapsed, -5, 5) : 0;
@@ -1539,7 +1606,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     if (withinWidth && (inside || below)) {
       trackPointer(event, pointerPosition(event, rect, true));
     } else {
-      lastPointer = null;
+      clearMouse();
     }
   }, { capture: true, passive: true });
 
@@ -1618,9 +1685,9 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     canvas.addEventListener(type, releaseTouch);
   }
-  window.addEventListener('blur', () => { lastPointer = null; });
+  window.addEventListener('blur', clearMouse);
   document.documentElement.addEventListener('pointerleave', event => {
-    if (event.pointerType === 'mouse') lastPointer = null;
+    if (event.pointerType === 'mouse') clearMouse();
   });
 
   window.addEventListener('wheel', event => {
@@ -1648,6 +1715,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   function togglePause() {
     if (network) return;
     if (phase === 'live') {
+      clearMouse();
       phase = 'paused';
       say('Пауза.');
     } else if (phase === 'paused') {

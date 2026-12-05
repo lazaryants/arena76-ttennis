@@ -24,6 +24,11 @@ test('stable root, modules and WebSocket are independent from dev',async t=>{
   assert.match(html,/id="touchpad"/);
   assert.match(js,/shared\/touchpad\.mjs/);
   assert.match((await get('/shared/touchpad.mjs')).headers.get('content-type'),/javascript/);
+  assert.match(html,/id="swing-mode"/);
+  assert.doesNotMatch(html,/shift-help|Полоски \+ Shift/);
+  assert.doesNotMatch(js,/manualAim|aimOrigin|arena76\.dev/);
+  assert.match(js,/faceTilt/);
+  assert.match((await get('/shared/swing.mjs')).headers.get('content-type'),/javascript/);
   const ws=new WebSocket('ws://'+host+'/ws',{origin:'https://ttennis.arena76.top'});
   t.after(()=>ws.terminate());
   await once(ws,'open');

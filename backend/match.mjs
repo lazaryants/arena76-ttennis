@@ -1,6 +1,9 @@
+import {swingShot} from '../frontend/shared/swing.mjs';
 import {tossTime,tossHeight,servePlan,reach} from '../frontend/shared/serve.mjs';
-import { orientMotion, rotatePartner, resetRotation } from '../frontend/shared/court.mjs';
+import { faceTilt, serveTilt, orientMotion, rotatePartner, resetRotation } from '../frontend/shared/court.mjs';
 
+// Keep transient input out of the public match snapshots.
+const swings=new WeakMap();
 const sign = i => i % 2 === 0 ? 1 : -1;
 const clip = (x, min, max) => Math.max(min, Math.min(max, x));
 const radius = .02, net = .1525, width = .7625;
@@ -22,6 +25,7 @@ export function nextSeat(m,h) {
 }
 
 export function changeSeat(m,i,bot) {
+  swings.delete(m.paddles[i]);
   m.bots[i]=bot;
   resetRotation(m.paddles[i]);
   if (m.doubles) resetRotation(m.paddles[i^2]);
@@ -78,6 +82,7 @@ export function input(m, i, msg) {
     const h=m.server, dir=sign(h), p=m.paddles[h];
     const x=m.doubles && m.bots[h] ? dir*.43 : clip(p.x,-.70,.70);
     for (const paddle of m.paddles) {
+      swings.delete(paddle);
       paddle.tracking=null;
       resetRotation(paddle);
     }
@@ -97,6 +102,8 @@ export function input(m, i, msg) {
   if (msg.type !== 'move' || ![msg.x,msg.y,msg.side,msg.vertical].every(Number.isFinite)) return;
   const p = m.paddles[i];
   const old = {x:p.x,y:p.y};
+  if (msg.swing && m.phase==='live') swings.set(p,{value:msg.swing,remaining:.075});
+  else swings.delete(p);
   Object.assign(p,orientMotion({x:clip(msg.x,-1.17,1.17),y:clip(msg.y,.18,2.25)},i%2),
     {side:sign(i)*clip(msg.side,-1,1),vertical:clip(msg.vertical,-1,1),
       power:msg.power === true,short:msg.short === true});
@@ -126,18 +133,21 @@ function contact(m,i,old) {
   const edge=bx-dx*f;
   if (edge**2 + (by-dy*f)**2 > 1) return;
   const grip=p.short ? .53:1, response=p.short ? .33:1;
-  const side=p.side*grip, vertical=p.vertical*grip;
+  const shot=swingShot(p.side*sign(i),p.vertical,p.power,swings.get(p)?.value);
+  const side=sign(i)*shot.side*grip, vertical=shot.vertical*grip;
+  swings.delete(p);
   const x=edge*.76+(p.power ? .36*edge**3:0)+b.spin.side*.18*response;
   const depth=clip(.98-Math.abs(edge)*.17+(p.power ? .15:0)+vertical*.20-b.spin.vertical*.14*response,.42,1.31);
   const g=(6.7+vertical*1.8)*(p.power?1.32:1);
-  const t=(clip(.64+Math.abs(b.y)*.12,.68,.94)-vertical*.09)*(p.power ? .61:1)/(p.short ? .94:1);
+  const t=(clip(.64+Math.abs(b.y)*.12,.68,.94)-vertical*.09)*(p.power ? .61:1/shot.pace)/(p.short ? .94:1);
   const ratio=Math.abs(b.y)/(Math.abs(b.y)+depth);
   const clearance=net+radius+.018-b.z*(1-ratio)-radius*ratio;
   const safe=Math.sqrt(Math.max(0,2*clearance/(g*ratio*(1-ratio))));
+  const incoming={vx:b.vx,vy:b.vy};
   aim(b,x,-sign(i)*depth,Math.max(t,safe),side,vertical,g);
   Object.assign(b,{hitter:i,bounced:false,serveStage:0,powerful:p.power});
   p.power=false;
-  m.events.push({kind:'racket',i,x:b.x,y:b.y,z:b.z,side,vertical,edge});
+  m.events.push({kind:'racket',i,boosted:shot.boosted,x:b.x,y:b.y,z:b.z,side,vertical,edge,tilt:faceTilt(sign(i),incoming,b)});
 }
 
 function point(m,winner,reason) {
@@ -167,6 +177,10 @@ export function step(m,dt) {
   const b=m.ball;
   if (!b) return;
   const h=b.hitter, r=nextSeat(m,h);
+  for (const paddle of m.paddles) {
+    const swing=swings.get(paddle);
+    if (swing && (swing.remaining-=dt)<=0) swings.delete(paddle);
+  }
   if (m.doubles) moveBots(m,dt);
   if (b.toss) {
     const t=b.toss.elapsed=Math.min(tossTime,b.toss.elapsed+dt+1e-12);
@@ -174,7 +188,9 @@ export function step(m,dt) {
     if (t<tossTime) return;
     b.toss=null;
     const p=m.paddles[h], grip=p.short ? .53 : 1;
-    const vertical=p.vertical*grip, side=p.side*grip;
+    const shot=swingShot(sign(h)*p.side,p.vertical,false,swings.get(p)?.value,true);
+    const vertical=p.vertical*grip, side=sign(h)*shot.side*grip;
+    swings.delete(p);
     const dir=sign(h);
     const plan=servePlan(b.x*dir,p.x*dir,vertical,m.doubles);
     plan.firstX*=dir;
@@ -184,7 +200,8 @@ export function step(m,dt) {
     b.depth=plan.depth;
     b.duration=plan.duration;
     aim(b,plan.firstX,sign(h)*.66,.32,side,vertical);
-    m.events.push({kind:'racket',i:h,x:b.x,y:b.y,z:b.z,side,vertical,edge:plan.edge});
+    m.events.push({kind:'racket',i:h,boosted:shot.boosted,x:b.x,y:b.y,z:b.z,side,vertical,edge:plan.edge,
+      tilt:serveTilt(dir*b.x,b.y,dir*plan.target,plan.depth)});
     return;
   }
   const prev=b.y;
