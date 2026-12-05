@@ -1,3 +1,4 @@
+import {recordTravel,readSwing,swingShot} from './shared/swing.mjs';
 import {bindPad} from './touchpad.mjs';
 import {rotatePartner,resetRotation,faceTilt,serveTilt,recoverTilt} from './shared/court.mjs';
 import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/serve.mjs';
@@ -16,6 +17,16 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
   const queuedSpin = byId('queued-spin');
   const nextSpin = [...document.querySelectorAll('[data-next]')];
   const padHint = byId('pad-hint');
+  const travel=[];
+  const swingMode=byId('swing-mode');
+  try { if (localStorage.getItem('arena76.dev.swing')==='off') swingMode.value='off'; } catch {}
+  swingMode.addEventListener('change',()=>{
+    travel.length=0;
+    try { localStorage.setItem('arena76.dev.swing',swingMode.value); } catch {}
+  });
+  function currentSwing() {
+    return travel.length && phase==='live' && swingMode.value==='on' ? readSwing(travel,performance.now(),serving()) : null;
+  }
   const view = byId('paddle-view');
   const viewKey = 'arena76.dev.paddleView';
   try {
@@ -253,6 +264,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
     }
   }
   function clearMouse() {
+    travel.length=0;
     releaseAim();
     mouseX=null;
     offsetX=0;
@@ -318,13 +330,13 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
     });
   }
 
-  function showShot(who, description, edge = null) {
+  function showShot(who, description, edge = null, boosted=false) {
     contacts[teamOf(who)] = edge;
     updateContacts();
     const team = teamOf(who);
     const label = shotLabels[team];
     label.dataset.spin = description?.color ?? '';
-    label.querySelector('strong').textContent = description?.text ?? '—';
+    label.querySelector('strong').textContent = (boosted ? '⚡ ' : '') + (description?.text ?? '—');
     byId(team === 0 ? 'player-shot-name' : 'bot-shot-name').textContent =
       doubles && description ? 'Удар №' + numbers[who]
         : team === 0 ? (doubles ? 'Удар вашей пары' : 'Ваш удар')
@@ -345,6 +357,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
   }
 
   function clearQueuedShot() {
+    travel.length=0;
     powerArmed = false;
     armShot(null);
   }
@@ -482,7 +495,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
   let network = null;
   function sendPaddle() {
     if (!network || network.waiting) return;
-    network.send({type:'move',manual:player.manual,x:player.x,y:player.y,...(serving() ? {side:serveSide(),vertical:serveChoice()} : playerSpin()),power:powerArmed,
+    network.send({type:'move',swing:currentSwing(),manual:player.manual,x:player.x,y:player.y,...(serving() ? {side:serveSide(),vertical:serveChoice()} : playerSpin()),power:powerArmed,
       short:rubberName(0,workingFaceIsRed(player))==='short'});
   }
   const equipment=[...document.querySelectorAll('.equipment-options fieldset')];
@@ -544,6 +557,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
         lastMotion=-Infinity;
       }
       if (phase!==m.phase) {
+        travel.length=0;
         if (m.phase!=='live' || phase!=='ready') clearQueuedShot();
         trail=[];
         if (m.phase==='live') {
@@ -573,7 +587,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
           if (who===0) clearQueuedShot();
           const edge = Number.isFinite(e.edge) ? dir * e.edge : null;
           paddles[who].stroke={time:clock,edge,tilt:e.tilt,pitch:e.vertical,contact:relative(e),red:workingFaceIsRed(paddles[who])};
-          showShot(who,describeSpin({side:e.side*dir,vertical:e.vertical}),edge);
+          showShot(who,describeSpin({side:e.side*dir,vertical:e.vertical}),edge,e.boosted);
           trail=[];
           impactSound('racket',ball?.powerful?6:3);
         }
@@ -629,6 +643,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
     const sign = signOf(server);
     brush.length=0;
     if (doubles) resetRotation(paddles[2]);
+    travel.length=0;
     const mouseServe = fromMouse && server === 0;
     const servingPaddle = paddles[server];
     if (mouseServe) {
@@ -679,11 +694,12 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
       b.depth=plan.depth;
       b.duration=plan.duration;
       toss.firstX=plan.firstX;
-      const side=serveSide()*rubberTypes[rubberName(0,workingFaceIsRed(player))].grip;
+      const swing=swingShot(serveSide(),0,false,currentSwing(),true);
+      const side=swing.side*rubberTypes[rubberName(0,workingFaceIsRed(player))].grip;
       b.spin={side,vertical};
       b.shot=describeSpin(b.spin).color;
       player.stroke={time:clock,pitch:vertical,edge:plan.edge,x:player.x,y:b.y};
-      showShot(0,describeSpin(b.spin),plan.edge);
+      showShot(0,describeSpin(b.spin),plan.edge,swing.boosted);
       clearQueuedShot();
       lastMotion=-Infinity;
       lastPointer=null;
@@ -734,7 +750,8 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
     const powerful = who === 0 && powerArmed;
     const workingRed = workingFaceIsRed(paddle);
     const rubber = rubberTypes[rubberName(who, workingRed)];
-    const spin = who === 0 ? playerSpin() : robotSpin(botSettings[difficulty.value]);
+    const raw = who === 0 ? playerSpin() : robotSpin(botSettings[difficulty.value]);
+    const spin = swingShot(raw.side,raw.vertical,powerful,who===0 ? currentSwing() : null);
     const side = spin.side * rubber.grip;
     const vertical = spin.vertical * rubber.grip;
     const incoming = ball.spin ?? { side: 0, vertical: 0 };
@@ -747,13 +764,13 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
     const depth = clamp(baseDepth + (powerful ? .15 : 0)
       + vertical * .20 - incoming.vertical * .14 * rubber.response, .42, 1.31);
     const normalTime = (clamp(.64 + Math.abs(ball.y) * .12, .68, .94) - vertical * .09) / rubber.pace;
-    const time = powerful ? normalTime * POWER_PACE : normalTime;
+    const time = powerful ? normalTime * POWER_PACE : normalTime / spin.pace;
     const netFraction = Math.abs(ball.y) / (Math.abs(ball.y) + depth);
     const netHeight = ball.z * (1 - netFraction) + BALL_RADIUS * netFraction;
     const gravity = (6.7 + vertical * 1.8) * (powerful ? POWER_GRAVITY_SCALE : 1);
     const arc = gravity * netFraction * (1 - netFraction);
     const clearance = NET + BALL_RADIUS + (powerful ? .008 : .025) - netHeight;
-    const safeTime = (vertical !== 0 || powerful) && arc > 1e-6 && clearance > 0
+    const safeTime = (vertical !== 0 || powerful || spin.pace>1) && arc > 1e-6 && clearance > 0
       ? Math.sqrt(2 * clearance / arc) : time;
     const approach = {vx:ball.vx,vy:ball.vy};
     const incomingSpeed = Math.hypot(ball.vx ?? 0, ball.vy ?? 0, ball.vz ?? 0);
@@ -773,7 +790,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
     ball.serveStage = 0;
     ball.netTouched = false;
     ball.crossed = false;
-    showShot(who, description, contact);
+    showShot(who, description, contact, spin.boosted);
     showTurn();
     trail = [];
     if (who === 0) clearQueuedShot();
@@ -1601,6 +1618,10 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
   function trackPointer(event, position, offsetX = 0, offsetY = 0) {
     const x = clamp(position.x + offsetX, -1.17, 1.17);
     const y = clamp(position.y + offsetY, .18, PLAYER_REACH);
+    if (event.pointerType==='mouse' && phase==='live' && swingMode.value==='on' && lastPointer) {
+      const endX=serving() ? clamp(x,ball.x-reach,ball.x+reach) : x;
+      recordTravel(travel,event.timeStamp,endX-player.x,serving()?0:y-player.y,event.timeStamp-lastPointer.time);
+    } else travel.length=0;
     const elapsed = lastPointer ? clamp((event.timeStamp - lastPointer.time) / 1000, .009, .04) : 0;
     const vx = elapsed ? clamp((x - player.x) / elapsed, -5, 5) : 0;
     const vy = elapsed ? clamp((y - player.y) / elapsed, -5, 5) : 0;
@@ -1614,6 +1635,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
   window.addEventListener('keydown', e => {
     if (e.key==='Shift' && !e.repeat && view.value==='manual' && mouseX!==null &&
         !touch && phase!=='paused' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      travel.length=0;
       aimOrigin=mouseX;
       player.manual=0;
       lastMotion=-Infinity;
@@ -1761,6 +1783,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide,manualAim} from './shared/
     if (network) return;
     if (phase === 'live') {
       clearMouse();
+      travel.length=0;
       phase = 'paused';
       say('Пауза.');
     } else if (phase === 'paused') {

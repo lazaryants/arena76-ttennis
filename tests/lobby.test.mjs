@@ -13,7 +13,7 @@ test('dev files and two-player room lifecycle', async t => {
   t.after(() => { for (const c of clients) c.terminate(); server.close(); });
   const get = path => fetch('http://' + host + path);
   assert.match(await (await get('/dev/')).text(),/roomAction/);
-  for (const name of ['game.js?v=16','style.css?v=12','lobby.js','touchpad.mjs','shared/court.mjs','shared/serve.mjs','health'])
+  for (const name of ['game.js?v=16','style.css?v=12','lobby.js','touchpad.mjs','shared/swing.mjs','shared/court.mjs','shared/serve.mjs','health'])
     assert.equal((await get('/dev/'+name)).status,200);
   for (const url of ['/','/dev/.git/config','/dev/backend/server.mjs'])
     assert.equal((await get(url)).status,404);
