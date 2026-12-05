@@ -167,3 +167,19 @@ test('mixed pairs clear the lane early, hold their wing and recover on the human
     assert.ok(Math.abs(p.x)<.2 && Math.abs(p.y*dir-1.32)<.01);
   }
 });
+
+test('network contact reports a consistent tilt from both ends of the table',()=>{
+  for (const id of [0,1,2,3]) {
+    const m=humans();
+    begin(m);
+    const dir=id%2 ? -1 : 1;
+    const hitter=[3,0,1,2][id];
+    Object.assign(m.paddles[id],{x:0,y:dir});
+    m.ball={x:dir*.12,y:dir,z:.15,hitter,bounced:true,vx:0,vy:dir*3,spin:{side:0,vertical:0}};
+    input(m,id,{type:'move',x:0,y:1,side:0,vertical:0});
+    const event=m.events.at(-1);
+    assert.equal(event.i,id);
+    assert.ok(event.tilt>0 && event.tilt<=Math.PI/15);
+    assert.ok(m.ball.vx*dir>0);
+  }
+});

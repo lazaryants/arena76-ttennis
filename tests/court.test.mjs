@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { orientMotion, rotatePartner } from '../frontend/shared/court.mjs';
+import { orientMotion, rotatePartner, faceTilt, serveTilt, recoverTilt } from '../frontend/shared/court.mjs';
 
 test('both players see their own paddle near the bottom', () => {
   for (const seat of [0, 1]) {
@@ -39,4 +39,23 @@ test('partner loops behind a wide hitter and settles centrally without chasing t
   human.x=.62;
   rotatePartner(bot,human,1,true,1/120);
   assert.deepEqual(bot,ready);
+});
+
+test('a level bar reflects a straight or symmetrical shot, angled returns mirror',()=>{
+  const incoming={vx:0,vy:3};
+  assert.equal(faceTilt(1,incoming,{vx:0,vy:-4}),0);
+  assert.equal(faceTilt(1,{vx:1,vy:3},{vx:1,vy:-3}),0);
+  const right=faceTilt(1,incoming,{vx:1,vy:-3});
+  assert.ok(right>0);
+  assert.equal(right,-faceTilt(1,incoming,{vx:-1,vy:-3}));
+  assert.equal(right,faceTilt(-1,{vx:0,vy:-3},{vx:-1,vy:3}));
+  assert.equal(faceTilt(1,incoming,{vx:5,vy:-1}),Math.PI/15);
+});
+
+test('serve follows the target and the bar settles smoothly after contact',()=>{
+  assert.ok(serveTilt(.4,1.4,-.35,1)<0);
+  assert.equal(serveTilt(.2,1.4,.2,1),0);
+  assert.equal(recoverTilt(0),1);
+  assert.ok(recoverTilt(.18)>recoverTilt(.23));
+  assert.equal(recoverTilt(.35),0);
 });

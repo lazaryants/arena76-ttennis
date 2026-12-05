@@ -1,5 +1,5 @@
 import {tossTime,tossHeight,servePlan,reach} from '../frontend/shared/serve.mjs';
-import { orientMotion, rotatePartner, resetRotation } from '../frontend/shared/court.mjs';
+import { faceTilt, serveTilt, orientMotion, rotatePartner, resetRotation } from '../frontend/shared/court.mjs';
 
 const sign = i => i % 2 === 0 ? 1 : -1;
 const clip = (x, min, max) => Math.max(min, Math.min(max, x));
@@ -134,10 +134,11 @@ function contact(m,i,old) {
   const ratio=Math.abs(b.y)/(Math.abs(b.y)+depth);
   const clearance=net+radius+.018-b.z*(1-ratio)-radius*ratio;
   const safe=Math.sqrt(Math.max(0,2*clearance/(g*ratio*(1-ratio))));
+  const incoming={vx:b.vx,vy:b.vy};
   aim(b,x,-sign(i)*depth,Math.max(t,safe),side,vertical,g);
   Object.assign(b,{hitter:i,bounced:false,serveStage:0,powerful:p.power});
   p.power=false;
-  m.events.push({kind:'racket',i,x:b.x,y:b.y,z:b.z,side,vertical,edge});
+  m.events.push({kind:'racket',i,x:b.x,y:b.y,z:b.z,side,vertical,edge,tilt:faceTilt(sign(i),incoming,b)});
 }
 
 function point(m,winner,reason) {
@@ -184,7 +185,8 @@ export function step(m,dt) {
     b.depth=plan.depth;
     b.duration=plan.duration;
     aim(b,plan.firstX,sign(h)*.66,.32,side,vertical);
-    m.events.push({kind:'racket',i:h,x:b.x,y:b.y,z:b.z,side,vertical,edge:plan.edge});
+    m.events.push({kind:'racket',i:h,x:b.x,y:b.y,z:b.z,side,vertical,edge:plan.edge,
+      tilt:serveTilt(dir*b.x,b.y,dir*plan.target,plan.depth)});
     return;
   }
   const prev=b.y;

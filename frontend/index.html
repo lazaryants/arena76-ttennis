@@ -7,7 +7,7 @@
   <meta name="description" content="Настольный теннис против компьютера. Партия до 11 очков, удары с вращением и правила на русском.">
   <title>DEV · Настольный теннис — Arena 76</title>
   <link rel="stylesheet" href="./style.css?v=15">
-  <script type="module" src="./game.js?v=21"></script>
+  <script type="module" src="./game.js?v=22"></script>
   <script type="module" src="./lobby.js?v=2"></script>
 </head>
 <body>
@@ -77,9 +77,9 @@
         </div>
         <aside class="panel" aria-label="Управление">
           <label class="difficulty">Ракетки
-            <select id="paddle-view"><option value="bars">Полоски</option><option value="classic">Обычные</option></select>
+            <select id="paddle-view"><option value="bars">Полоски с наклоном</option><option value="level">Горизонтальные полоски</option><option value="classic">Обычные ракетки</option></select>
           </label>
-          <p id="bar-help">Белая риска — центр. Точка показывает место удара. На табло 0% означает центр, 100% — край. Стрелка указывает сторону контакта.</p>
+          <p id="bar-help">Наклон показывает, как мяч отражается от полоски. Прицеливайтесь краем, как раньше. Белая риска — центр. Точка показывает место удара. На табло 0% означает центр, 100% — край. Стрелка указывает сторону контакта.</p>
           <label class="difficulty">Формат
             <select id="format"><option value="singles">Одиночная</option><option value="doubles">Парная</option></select>
           </label>

@@ -1,5 +1,5 @@
 import {bindPad} from './touchpad.mjs';
-import {rotatePartner,resetRotation} from './shared/court.mjs';
+import {rotatePartner,resetRotation,faceTilt,serveTilt,recoverTilt} from './shared/court.mjs';
 import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs';
 (() => {
   'use strict';
@@ -18,11 +18,14 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   const padHint = byId('pad-hint');
   const view = byId('paddle-view');
   const viewKey = 'arena76.dev.paddleView';
-  try { view.value = localStorage.getItem(viewKey) === 'classic' ? 'classic' : 'bars'; } catch {}
-  let bars = view.value === 'bars';
+  try {
+    const saved=localStorage.getItem(viewKey);
+    if (saved==='classic' || saved==='level') view.value=saved;
+  } catch {}
+  let bars = view.value !== 'classic';
   byId('bar-help').hidden = !bars;
   view.addEventListener('change', () => {
-    bars = view.value === 'bars';
+    bars = view.value !== 'classic';
     byId('bar-help').hidden = !bars;
     try { localStorage.setItem(viewKey, view.value); } catch {}
     updateContacts();
@@ -548,7 +551,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
           const who=e.i^seat;
           if (who===0) clearQueuedShot();
           const edge = Number.isFinite(e.edge) ? dir * e.edge : null;
-          paddles[who].stroke={time:clock,edge,pitch:e.vertical,contact:relative(e),red:workingFaceIsRed(paddles[who])};
+          paddles[who].stroke={time:clock,edge,tilt:e.tilt,pitch:e.vertical,contact:relative(e),red:workingFaceIsRed(paddles[who])};
           showShot(who,describeSpin({side:e.side*dir,vertical:e.vertical}),edge);
           trail=[];
           impactSound('racket',ball?.powerful?6:3);
@@ -666,6 +669,8 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     } else {
       paddles[b.hitter].stroke={pitch:0,time:clock,x:b.x,y:b.y};
     }
+    const dir=signOf(b.hitter);
+    paddles[b.hitter].stroke.tilt=serveTilt(dir*b.x,b.y,dir*b.serveTarget,b.depth ?? 1);
     showTurn();
     aim(b,toss.firstX,signOf(b.hitter)*.66,.32,b.spin,{gravity:6.7});
     impactSound('racket', 2.5);
@@ -729,12 +734,14 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     const clearance = NET + BALL_RADIUS + (powerful ? .008 : .025) - netHeight;
     const safeTime = (vertical !== 0 || powerful) && arc > 1e-6 && clearance > 0
       ? Math.sqrt(2 * clearance / arc) : time;
+    const approach = {vx:ball.vx,vy:ball.vy};
     const incomingSpeed = Math.hypot(ball.vx ?? 0, ball.vy ?? 0, ball.vz ?? 0);
     aim(ball, x, -sign * depth, Math.max(time, safeTime), { side, vertical },
       { compensation: who === 0 ? .66 : .88, gravity });
     impactSound('racket', powerful ? Math.hypot(ball.vx, ball.vy, ball.vz) : incomingSpeed);
     paddle.stroke = {
       pitch: spin.vertical, time: clock, red: workingRed, edge: contact,
+      tilt:faceTilt(sign,approach,ball),
       contact: { x: hitX, y: ball.y, z: ball.z }
     };
     ball.powerful = powerful;
@@ -1216,6 +1223,32 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     return { ny, nz, workingVisible: viewDot > 0, projection: -sign * viewDot };
   }
 
+  // The collision area stays fixed. Pivot on the contact mark and preserve
+  // the visible horizontal reach so a player can still aim with either edge.
+  function barPose(id) {
+    const p=paddles[id], dir=signOf(id);
+    if (view.value!=='bars' || !ball) return null;
+    if (ball.toss && ball.hitter===id) {
+      const plan=servePlan(dir*ball.x,dir*p.x,serving()?serveSpin():0,doubles);
+      const target=!network && id!==0 ? dir*ball.serveTarget : plan.target;
+      return {edge:dir*plan.edge,angle:serveTilt(dir*ball.x,ball.y,target,plan.depth)};
+    }
+    if (p.stroke && clock-p.stroke.time<.34) {
+      return {edge:p.stroke.edge ?? 0,angle:(p.stroke.tilt || 0)*recoverTilt(clock-p.stroke.time)};
+    }
+    if (ball.toss || ball.serveStage===1 || dir*ball.y<0 || nextHitter(ball.hitter)!==id) return null;
+    const gap=dir*(p.y-ball.y);
+    if (gap<-.14 || gap>.66) return null;
+    const vx=ball.vx*(network && network.seat%2 ? -1 : 1);
+    const t=clamp(gap/Math.max(.1,Math.abs(ball.vy)),0,.16);
+    const x=ball.x+vx*t;
+    const offset=(x-p.x)/PADDLE_X;
+    const edge=clamp(offset,-1,1);
+    const weight=clamp((.66-gap)/.53,0,1)*clamp((1.6-Math.abs(offset))/.6,0,1);
+    const outgoing={vx:edge*.76-x,vy:Math.abs(p.y)+.98-Math.abs(edge)*.17};
+    return {edge,angle:weight*faceTilt(dir,{vx,vy:ball.vy},outgoing)};
+  }
+
   function drawBar(id, active) {
     const p = paddles[id];
     const [x,y] = project(p.x,p.y,PADDLE_HEIGHT);
@@ -1224,6 +1257,14 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     const color = playerColor(id);
     ctx.save();
     ctx.translate(x,y);
+    const pose=barPose(id);
+    if (pose?.angle) {
+      const pivot=half*pose.edge;
+      ctx.translate(pivot,0);
+      ctx.rotate(pose.angle);
+      ctx.scale(1/Math.cos(pose.angle),1);
+      ctx.translate(-pivot,0);
+    }
     ctx.beginPath();
     ctx.roundRect(-half,-h/2,half*2,h,4);
     ctx.fillStyle = color;
@@ -1401,10 +1442,14 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
       const labels = [team, team+2].map(id => {
         const p = paddles[id];
         const [px,py] = project(p.x,p.y,PADDLE_HEIGHT);
+        const pose=bars && barPose(id);
+        const slope=pose ? Math.tan(pose.angle)*PADDLE_X*scaleAt(p.y) : 0;
+        const labelDir=py<39 ? 1 : dir;
+        const clearance=Math.abs(slope)-labelDir*slope*(pose?.edge ?? 0);
         const title = team ? '№'+numbers[id] : playerName(id);
         ctx.font = 'bold 15px system-ui';
         const w = Math.ceil(ctx.measureText(title).width)+18;
-        return {id,title,w,x:clamp(px,w/2+3,637-w/2),y:clamp(py+(py < 39 ? 26 : dir*26),15,619)};
+        return {id,title,w,x:clamp(px,w/2+3,637-w/2),y:clamp(py+labelDir*(26+clearance),15,619)};
       });
       const [a,b] = labels;
       if (Math.abs(a.x-b.x) < (a.w+b.w)/2+6 && Math.abs(a.y-b.y)<47) {

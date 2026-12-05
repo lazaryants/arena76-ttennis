@@ -58,3 +58,21 @@ export function rotatePartner(bot, human, dir, returning, dt) {
 export function resetRotation(bot) {
   rotations.delete(bot);
 }
+
+// Plan view: the face normal bisects the reversed approach and the departure.
+// Rotating the camera by 180 degrees reverses both vx and dir, not the tilt.
+export function faceTilt(dir, incoming, outgoing) {
+  const heading = v => Math.atan2(dir*(v?.vx || 0), Math.abs(v?.vy || 0));
+  const angle = (heading(outgoing) - heading(incoming)) / 2;
+  const limit = Math.PI / 15;
+  return Math.max(-limit, Math.min(limit, angle));
+}
+
+export function serveTilt(x,y,target,depth) {
+  return faceTilt(1,null,{vx:target-x,vy:Math.abs(y)+depth});
+}
+
+export function recoverTilt(age) {
+  const t=Math.max(0,Math.min(1,(age-.09)/.25));
+  return 1-t*t*(3-2*t);
+}
