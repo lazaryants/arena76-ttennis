@@ -1,3 +1,5 @@
+import {bindPad} from './shared/touchpad.mjs';
+import {rotatePartner,resetRotation} from './shared/court.mjs';
 import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs';
 (() => {
   'use strict';
@@ -12,6 +14,8 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   const status = byId('status');
   const shotLabels = [byId('player-shot'), byId('bot-shot')];
   const queuedSpin = byId('queued-spin');
+  const nextSpin = [...document.querySelectorAll('[data-next]')];
+  const padHint = byId('pad-hint');
   const bars = true;
   const difficulty = byId('difficulty');
   const format = byId('format');
@@ -72,7 +76,8 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   const partnerOf = id => (id + 2) % 4;
   const signOf = id => teamOf(id) === 0 ? 1 : -1;
   // Internal IDs alternate between teams. Visible numbers group the teammates.
-  const numbers = [1, 3, 2, 4];
+  const seatNumbers = [1, 3, 2, 4];
+  let numbers = seatNumbers;
   const makePaddle = (y, x = 0) => {
     const face = x * Math.sign(y) < 0 ? -1 : 1;
     return { x, y, vx: 0, vy: 0, faceTarget: face, faceTurn: face, stroke: null };
@@ -102,7 +107,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
 
   function rubberName(id, red) {
     const face = red ? 'red' : 'black';
-    return rubberChoices[numbers[id] + ':' + face] === 'short' ? 'short' : 'smooth';
+    return rubberChoices[seatNumbers[id] + ':' + face] === 'short' ? 'short' : 'smooth';
   }
 
   function workingFaceIsRed(paddle) {
@@ -242,11 +247,11 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     if (!doubles) return;
     if (phase === 'finished') {
       turn.textContent = 'Партия завершена';
-    } else if (!ball || ball.serveStage) {
+    } else if (!ball || ball.toss) {
       turn.textContent = 'Подаёт №' + numbers[server] + ' · Принимает №' + numbers[firstReceiver];
     } else {
       const next = nextHitter(ball.hitter);
-      turn.textContent = next === 0 ? 'Ваш удар · №1' : 'Ход ракетки №' + numbers[next];
+      turn.textContent = next === 0 ? 'Ваш удар · №'+numbers[0] : 'Ход ракетки №' + numbers[next];
     }
   }
 
@@ -294,6 +299,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   }
 
   function showQueuedShot() {
+    for (const button of nextSpin) button.setAttribute('aria-pressed',String(armedShot===button.dataset.next));
     queuedSpin.hidden = !powerArmed && !armedShot;
     queuedSpin.textContent = powerArmed
       ? 'Сильный удар' + (armedShot ? ' · ' + names[armedShot] : '')
@@ -338,6 +344,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   }
 
   function reset() {
+    clearQueuedShot();
     score = [0, 0];
     server = 0;
     firstReceiver = 1;
@@ -346,7 +353,6 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     ball = null;
     marks = [];
     trail = [];
-    clearQueuedShot();
     showShot(0, null);
     showShot(1, null);
     positionPaddles();
@@ -354,7 +360,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     lastMotion = -Infinity;
     updateScore();
     updateButtons();
-    say('Ваша подача. Щёлкните за торцом стола или нажмите «Подать мяч».');
+    say(matchMedia('(any-pointer:coarse)').matches ? 'Ваша подача. Коснитесь тачпада или нажмите «Подать мяч».' : 'Ваша подача. Щёлкните за торцом стола или нажмите «Подать мяч».');
     requestFrame();
   }
 
@@ -427,7 +433,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   }
   const brush = [];
   function serveSide() {
-    if (mode==='flat') return 0;
+    if (armedShot==='flat' || (!armedShot && mode==='flat')) return 0;
     while (brush.length && clock-brush[0].time>.22) brush.shift();
     return brush.length ? brushSide(player.x-brush[0].x) : 0;
   }
@@ -441,41 +447,69 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   const serveHint='Прицельтесь краем. Для бокового вращения сдвиньте полоску перед ударом.';
   let network = null;
   function sendPaddle() {
-    if (!network) return;
+    if (!network || network.waiting) return;
     network.send({type:'move',x:player.x,y:player.y,...(serving() ? {side:serveSide(),vertical:serveChoice()} : playerSpin()),power:powerArmed,
       short:rubberName(0,workingFaceIsRed(player))==='short'});
+  }
+  const equipment=[...document.querySelectorAll('.equipment-options fieldset')];
+  function onlineEquipment(online) {
+    equipment[0].querySelector('legend').textContent='№'+numbers[0]+' · Вы';
+    for (const field of equipment.slice(1)) field.hidden=online;
   }
   window.tableMatch = {
     end() {
       if (!network) return;
       clearInterval(network.timer);
       network = null;
+      numbers=seatNumbers;
+      onlineEquipment(false);
+      doubles=false;
+      format.value='singles';
+      turn.hidden=byId('doubles-help').hidden=true;
+      byId('player-team').textContent='Вы';
       difficulty.disabled = byId('reset').disabled = false;
       byId('bot-team').textContent = 'Компьютер';
       reset();
       say('Соперник отключился. Доступна игра с компьютером.');
     },
     applyState({seat,match:m},send) {
-      if (!network) {
-        doubles=false;
-        format.value='singles';
-        turn.hidden=byId('doubles-help').hidden=true;
-        byId('player-team').textContent='Вы';
-        byId('bot-team').textContent='Соперник';
+      const team=seat%2, dir=team===0?1:-1;
+      if (!network || network.seat!==seat || network.waiting!==m.bots[seat]) {
+        if (network) clearInterval(network.timer);
+        doubles=m.doubles;
+        numbers=doubles ? seatNumbers.map((_,i)=>seatNumbers[i^seat]) : seatNumbers;
+        format.value=doubles?'doubles':'singles';
+        turn.hidden=!doubles;
+        byId('doubles-help').hidden=true;
+        byId('player-team').textContent=doubles?'Вы №'+numbers[0]+' · '+(team?'Б':'А'):'Вы';
+        byId('bot-team').textContent=doubles?'Пара '+(team?'А':'Б'):'Соперник';
         reset();
-        network={send,timer:setInterval(sendPaddle,25)};
+        onlineEquipment(true);
+        if (doubles) {
+          const role=seat===m.server || seat===m.receiver;
+          Object.assign(player,makePaddle(role?1.35:1.65,role ? .43:-.50));
+        }
+        network={seat,send,waiting:m.bots[seat],timer:setInterval(sendPaddle,25)};
         format.disabled=difficulty.disabled=byId('reset').disabled=pause.disabled=true;
         sendPaddle();
       }
-      const dir=seat ? -1 : 1;
       const relative = obj => ({...obj,x:obj.x*dir,y:obj.y*dir});
-      const other=m.paddles[1-seat];
-      paddles[1].x=dir*other.x;
-      paddles[1].y=dir*other.y;
+      for (let i=0;i<m.paddles.length;i++) {
+        if (i===seat && !network.waiting) continue;
+        const remote=m.paddles[i], local=paddles[i^seat];
+        local.x=dir*remote.x;
+        local.y=dir*remote.y;
+      }
       server=m.server^seat;
-      score=[m.score[seat],m.score[1-seat]];
+      firstReceiver=m.receiver^seat;
+      score=[m.score[team],m.score[1-team]];
+      if (doubles && phase==='live' && m.phase==='ready') {
+        positionPaddles();
+        lastPointer=null;
+        lastMotion=-Infinity;
+      }
       if (phase!==m.phase) {
-        clearQueuedShot();
+        if (m.phase!=='live' || phase!=='ready') clearQueuedShot();
         trail=[];
         if (m.phase==='live') {
           marks=[];
@@ -510,7 +544,27 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
         }
       }
       updateScore();
-      byId('bot-shot-name').textContent='Удар соперника';
+      if (!doubles) byId('bot-shot-name').textContent='Удар соперника';
+      if (doubles) {
+        const next=ball ? nextHitter(ball.hitter) : firstReceiver;
+        const participants=m.ready.flatMap((r,i)=>r?[]:['№'+seatNumbers[i]]);
+        const active=phase==='finished'?'Партия завершена':
+          !ball || ball.toss ? 'Подаёт №'+numbers[server]+' · Принимает №'+numbers[firstReceiver]:
+          next===0?'Ваш удар':next===2?'Удар напарника №'+numbers[2]:'Удар соперника №'+numbers[next];
+        const label='Вы №'+numbers[0]+' · '+active;
+        if (turn.textContent!==label) turn.textContent=label;
+        start.disabled=phase==='live'||m.ready[seat]||network.waiting;
+        const button=network.waiting?'Ожидание':phase==='live'?'В игре':m.ready[seat]?'Вы готовы':
+          phase==='finished'?'Реванш':server===0?'Подать мяч':firstReceiver===0?'Принять подачу':'Готов';
+        if (start.textContent!==button) start.textContent=button;
+        const text=network.waiting?'Вы вступите в игру со следующего розыгрыша.':
+          phase==='live'?(serving()?serveHint:active):
+          (phase==='finished'?(score[0]>score[1]?'Ваша пара выиграла!':'Соперники выиграли.') : m.reason)+
+          ' Ждём готовности: '+participants.join(', ');
+        if (status.textContent!==text) say(text);
+        requestFrame();
+        return;
+      }
       start.disabled=phase==='live'||m.ready[seat];
       start.textContent=phase==='live'?'В игре':m.ready[seat]?'Ждём соперника':phase==='finished'?'Реванш':server===0?'Подать мяч':'Принять подачу';
       const message=phase==='finished'?(score[0]>score[1]?'Вы выиграли!':'Победил соперник.'):
@@ -539,13 +593,13 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     if (phase !== 'ready') return;
     const sign = signOf(server);
     brush.length=0;
+    if (doubles) resetRotation(paddles[2]);
     const mouseServe = fromMouse && server === 0;
     const servingPaddle = paddles[server];
     if (mouseServe) {
-      const x = doubles ? clamp(player.x, .08, SERVE_SIDE_LIMIT)
-        : clamp(player.x, -SERVE_SIDE_LIMIT, SERVE_SIDE_LIMIT);
+      const x = clamp(player.x, -SERVE_SIDE_LIMIT, SERVE_SIDE_LIMIT);
       movePlayer(x, Math.max(player.y, SERVE_LINE), 0);
-    } else if (doubles) {
+    } else if (doubles && server !== 0) {
       servingPaddle.x = sign * .48;
       servingPaddle.y = sign * SERVE_LINE;
     }
@@ -557,7 +611,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     }
     const target = doubles ? -sign * (.43 + randomOffset(.18))
       : server === 0 ? x * -.6 : randomOffset(difficulty.value === 'hard' ? .48 : .31);
-    const firstX = doubles ? (mouseServe ? x * .75 : sign * .36) : (x + target) / 2;
+    const firstX = doubles ? sign * .36 : (x + target) / 2;
     ball = { x, y, z: SERVE_TOSS_START, hitter: server, bounced: false,
       serveStage: 1, serveTarget: target, netTouched: false, crossed: false,
       toss: { elapsed: 0, firstX }, spin: { side: 0, vertical: 0 } };
@@ -567,7 +621,6 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     unlockSound();
     marks = [];
     trail = [];
-    clearQueuedShot();
     showShot(0, null);
     showShot(1, null);
     planBot();
@@ -602,6 +655,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     } else {
       paddles[b.hitter].stroke={pitch:0,time:clock,x:b.x,y:b.y};
     }
+    showTurn();
     aim(b,toss.firstX,signOf(b.hitter)*.66,.32,b.spin,{gravity:6.7});
     impactSound('racket', 2.5);
     say(doubles ? 'Подача по диагонали. Дождитесь отскока на стороне принимающего.'
@@ -618,10 +672,11 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   }
 
   function playerSpin() {
+    if (armedShot==='flat') return {side:0,vertical:0};
     const motion = gestureSpin();
     const verticalChoice = armedShot ?? mode;
     return {
-      side: mode === 'auto' || mode === 'side' ? motion.side : 0,
+      side: armedShot || mode === 'auto' || mode === 'side' ? motion.side : 0,
       vertical: verticalChoice === 'top' ? 1 : verticalChoice === 'back' ? -1
         : mode === 'auto' ? motion.vertical : 0
     };
@@ -734,6 +789,13 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     for (let id = 1; id < (doubles ? paddles.length : 2); id++) {
       const robot = paddles[id];
       const sign = signOf(id);
+      if (id === 2) {
+        if (receiver !== id || (!ball.serveStage && !canTrack)) {
+          rotatePartner(robot,player,1,ball.hitter === 0 || receiver === id,dt);
+          continue;
+        }
+        resetRotation(robot);
+      }
       const samePair = doubles && teamOf(id) === teamOf(receiver);
       const idleLane = samePair && id !== receiver ? (paddles[receiver].x >= 0 ? -.82 : .82)
         : sign * (id >= 2 ? -.52 : .52);
@@ -757,6 +819,9 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     if (network || !ball) return;
     const b = ball;
     if (b.toss) {
+      if (doubles && (server === 0 || firstReceiver === 0)) {
+        rotatePartner(paddles[2],player,1,false,dt);
+      }
       updateServeToss(b, dt);
       return;
     }
@@ -1145,7 +1210,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     const [x,y] = project(p.x,p.y,PADDLE_HEIGHT);
     const half = PADDLE_X * scaleAt(p.y);
     const h = teamOf(id) === 0 ? 14 : 11;
-    const color = teamOf(id) === 0 ? '#c9f67d' : '#ff8da6';
+    const color = playerColor(id);
     ctx.save();
     ctx.translate(x,y);
     ctx.beginPath();
@@ -1168,15 +1233,6 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     ctx.fillRect(-1.5,-h/2-1,3,h+2);
     if (Number.isFinite(p.stroke?.edge) && clock-p.stroke.time<.55) {
       ellipse(half*p.stroke.edge,0,5,5,'#ffdc48','#081826',2);
-    }
-    if (doubles) {
-      const labelY = signOf(id)*22;
-      ellipse(0,labelY,11,11,'#122634',active?'#fff':color,1.5);
-      ctx.fillStyle='#fff';
-      ctx.font='bold 14px system-ui';
-      ctx.textAlign='center';
-      ctx.textBaseline='middle';
-      ctx.fillText(numbers[id],0,labelY);
     }
     ctx.restore();
   }
@@ -1219,14 +1275,6 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     ctx.restore();
     if (id === 0) drawGrip(visibleRed, -Math.sin(grip), projection * Math.cos(grip));
     ctx.restore();
-    if (doubles) {
-      ellipse(x, y, 13, 13, teamOf(id) === 0 ? '#244045' : '#422935', active ? '#f5ef8c' : '#d1dce4', active ? 2.5 : 1);
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 15px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(numbers[id], x, y);
-    }
   }
 
   function drawBall() {
@@ -1257,7 +1305,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
         ctx.fillStyle=ballColors[side<0?'left':'right'];
         ctx.font='bold 17px system-ui';
         ctx.textAlign='center';
-        ctx.fillText(side<0?'← Боковое':'Боковое →',x,py+32);
+        ctx.fillText(side<0?'← Боковое':'Боковое →',x,doubles ? Math.min(628,py+55) : py+32);
       }
       ctx.restore();
     }
@@ -1279,6 +1327,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   function drawSide(near, ids, active) {
     const ballOnSide = ball && (ball.y >= 0) === near;
     if (bars || !ballOnSide || ball.serveStage === 1) {
+      if (ids[0] === active) ids.reverse();
       for (const id of ids) drawPaddle(id, id === active);
       if (ballOnSide) drawBall();
       return;
@@ -1313,8 +1362,88 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     }
   }
 
+  function playerColor(id) {
+    return id === 0 ? '#c9f67d' : id === 2 ? '#71e4ff' : '#ff9eb4';
+  }
+
+  function playerName(id) {
+    return (id === 0 ? 'Вы' : id === 2 ? 'Напарник' : 'Соперник') + ' №' + numbers[id];
+  }
+
+  function drawRoles(active) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const pill = (x,y,w,h,fill,stroke) => {
+      ctx.beginPath();
+      ctx.roundRect(x-w/2,y-h/2,w,h,9);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    };
+    const dot = ball && project(ball.x,ball.y,ball.z);
+    // Put labels behind each pair, clear of the ball and both contact edges.
+    for (const team of [0,1]) {
+      const dir = signOf(team);
+      const labels = [team, team+2].map(id => {
+        const p = paddles[id];
+        const [px,py] = project(p.x,p.y,PADDLE_HEIGHT);
+        const title = team ? '№'+numbers[id] : playerName(id);
+        ctx.font = 'bold 15px system-ui';
+        const w = Math.ceil(ctx.measureText(title).width)+18;
+        return {id,title,w,x:clamp(px,w/2+3,637-w/2),y:clamp(py+(py < 39 ? 26 : dir*26),15,619)};
+      });
+      const [a,b] = labels;
+      if (Math.abs(a.x-b.x) < (a.w+b.w)/2+6 && Math.abs(a.y-b.y)<47) {
+        const left = a.x <= b.x ? a : b, right = left === a ? b : a;
+        const mid = clamp((a.x+b.x)/2,left.w+6,634-right.w);
+        left.x = mid-left.w/2-3;
+        right.x = mid+right.w/2+3;
+        a.y = b.y = team ? Math.min(a.y,b.y) : Math.max(a.y,b.y);
+      }
+      for (const {id,title,w,x,y} of labels) {
+        const color = playerColor(id), lit = active === id;
+        if (dot && Math.abs(dot[0]-x)<w/2+10 && Math.abs(dot[1]-y)<22) ctx.globalAlpha=.2;
+        pill(x,y,w,23,lit ? color : '#102231',lit ? '#fff' : color);
+        ctx.fillStyle = lit ? '#081826' : color;
+        ctx.fillText(title,x,y);
+        ctx.globalAlpha=1;
+      }
+    }
+    if (active !== -1 && !network?.waiting) {
+      const next = nextHitter(active);
+      const service = !ball || ball.toss;
+      const partner = paddles[2];
+      if ((active === 2 || next === 2) && Math.abs(player.x-partner.x)<.46 &&
+          Math.abs(player.y-partner.y)<.52) {
+        ctx.font = 'bold 16px system-ui';
+        ctx.fillStyle = playerColor(2);
+        ctx.fillText(partner.x >= 0 ? '← Дайте напарнику место · отойдите влево'
+          : 'Дайте напарнику место · отойдите вправо →',320,693);
+      }
+      const action = service ? 'Подаёт' : active === 0 ? 'Ваш удар' : 'Бьёт';
+      const current = !service && active === 0 ? action : action+' · '+playerName(active);
+      const later = (service ? 'Приём' : 'Затем')+' · '+playerName(next);
+      pill(166,659,302,42,playerColor(active),playerColor(active));
+      pill(474,659,302,42,'#102231',playerColor(next));
+      ctx.font='bold 20px system-ui';
+      ctx.fillStyle='#081826';
+      ctx.fillText(current,166,659,284);
+      ctx.fillStyle=playerColor(next);
+      ctx.fillText(later,474,659,284);
+    }
+    ctx.restore();
+  }
+
   function render() {
-    const serviceHalves = doubles && phase !== 'finished' && (!ball || ball.serveStage);
+    const hint = phase==='paused' ? 'Пауза' : phase==='finished' ? 'Тап — новая партия'
+      : phase!=='live' ? (start.disabled ? start.textContent : 'Тап — подача или приём')
+      : serving() ? 'Ведите вбок для прицеливания'
+      : powerArmed ? 'Тап — отменить усиление' : 'Тап — сильный удар';
+    if (padHint.textContent!==hint) padHint.textContent=hint;
+    const serviceHalves = doubles && phase !== 'finished' && (!ball || ball.toss);
     ctx.drawImage(courtLayer(serviceHalves ? 'service' : 'table'), 0, 0);
     for (const mark of marks) {
       const alpha = clamp((1 - (clock - mark.born) / BOUNCE_MARK_TIME) * 3, 0, 1);
@@ -1324,10 +1453,22 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     }
     ctx.globalAlpha = 1;
     const active = phase === 'finished' ? -1
-      : !ball || ball.serveStage === 1 ? server : nextHitter(ball.hitter);
+      : !ball || ball.toss ? server : nextHitter(ball.hitter);
+    if (serviceHalves && !ball) {
+      ctx.save();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 16px system-ui';
+      ctx.textAlign = 'center';
+      for (const n of [1,2]) {
+        const dir = signOf(server)*(n === 1 ? 1 : -1);
+        ctx.fillText(n+'-й отскок',...project(dir*.38,dir*.64));
+      }
+      ctx.restore();
+    }
     drawSide(false, doubles ? [3, 1] : [1], active);
     ctx.drawImage(courtLayer('net'), 0, netTop);
     drawSide(true, doubles ? [2, 0] : [0], active);
+    if (doubles) drawRoles(active);
   }
 
   function requestFrame() {
@@ -1418,13 +1559,37 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
           say('Для подачи щёлкните за ближним торцом стола.');
           return;
         }
-        if (doubles && player.x <= 0) {
-          say('Для парной подачи щёлкните справа за торцом стола.');
-          return;
-        }
       }
     }
     serve(true);
+  }
+
+  let padStart;
+  bindPad(byId('touchpad'), (dx,dy,event,down) => {
+    if (phase==='paused' || touch) return;
+    if (padStart!==down) {
+      padStart=down;
+      lastPointer={time:down};
+    }
+    // Network play already samples this position at 40 Hz.
+    trackPointer(event,{x:player.x+dx,y:player.y+dy});
+  }, () => {
+    if (phase==='paused' || serving() || touch) return;
+    if (phase!=='live') {
+      if (!start.disabled) serve();
+      return;
+    }
+    powerArmed=!powerArmed;
+    showQueuedShot();
+    sendPaddle();
+  });
+  for (const button of nextSpin) {
+    button.addEventListener('click', () => {
+      if (phase==='paused' || phase==='finished') return;
+      armShot(armedShot===button.dataset.next ? null : button.dataset.next);
+      sendPaddle();
+      requestFrame();
+    });
   }
 
   canvas.addEventListener('pointerdown', event => {
@@ -1500,7 +1665,7 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
     document.documentElement.classList.toggle('tt-expanded', active);
     arena.classList.toggle('is-immersive', active);
     fullscreen.setAttribute('aria-pressed', String(active));
-    fullscreen.textContent = active ? 'Выйти из полного экрана' : 'На весь экран';
+    fullscreen.textContent = active ? (matchMedia('(any-pointer:coarse)').matches ? 'Свернуть' : 'Выйти из полного экрана') : 'На весь экран';
     for (const element of document.querySelectorAll('body > header, .intro, #rules, body > footer')) {
       element.inert = active;
     }
@@ -1566,5 +1731,6 @@ import {tossTime,tossHeight,servePlan,reach,brushSide} from './shared/serve.mjs'
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && phase === 'live') togglePause();
   });
+  if (matchMedia('(any-pointer:coarse)').matches) say('Ваша подача. Коснитесь тачпада или нажмите «Подать мяч».');
   requestFrame();
 })();

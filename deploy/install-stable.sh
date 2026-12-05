@@ -76,7 +76,7 @@ ln -s "$release/frontend" "$release/next"
 if [[ ! -L "$base/frontend" ]]; then mv -T "$base/frontend" "$backup/previous"; fi
 mv -Tf "$release/next" "$base/frontend"
 check / | cmp - frontend/index.html
-for f in game.js style.css lobby.js shared/serve.mjs shared/court.mjs; do check "/$f" | cmp - "frontend/$f"; done
-curl -fsSI --max-time 6 --resolve ttennis.arena76.top:443:127.0.0.1 https://ttennis.arena76.top/shared/serve.mjs | grep -i '^content-type: .*javascript'
+for f in game.js style.css lobby.js shared/serve.mjs shared/court.mjs shared/touchpad.mjs; do check "/$f" | cmp - "frontend/$f"; done
+curl -fsSI --max-time 6 --resolve ttennis.arena76.top:443:127.0.0.1 https://ttennis.arena76.top/shared/touchpad.mjs | grep -i '^content-type: .*javascript'
 trap - ERR
 echo "OK: stable $ref and /dev/ are live. Rollback: bash $backup/rollback.sh"

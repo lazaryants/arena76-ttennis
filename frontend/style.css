@@ -204,3 +204,57 @@ html.tt-expanded, html.tt-expanded body { overflow: hidden; overscroll-behavior:
 .lobby summary::marker {color:var(--lime)}
 .shot span[data-contact]::after {content:" · " attr(data-contact);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
 #bar-help[hidden] {display:none}
+.pairs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem;margin-top:1rem}
+.pairs section {background:#0e1923;padding:.8rem;border:1px solid var(--line);border-radius:.65rem}
+.pairs strong {display:block;margin-bottom:.55rem;font-size:.9rem}
+.pairs section div {display:flex;flex-wrap:wrap;gap:.45rem}
+.lobby .pairs button {margin:0;flex:1 1 8rem;min-width:0;font-variant-numeric:tabular-nums}
+.lobby .pairs button:disabled {opacity:1;cursor:default;color:var(--muted)}
+.lobby .pairs button:enabled {border-style:dashed}
+.lobby .pairs button[data-mine=true] {background:var(--lime);color:#12212c;font-weight:700}
+.lobby > button {margin-top:.35rem}
+@media(max-width:550px){.pairs{gap:.4rem}.pairs section{padding:.45rem}.pairs button{font-size:.78rem}}
+.equipment-options fieldset[hidden] {display:none}
+
+.mobile-controls { display:none }
+@media (any-pointer:coarse) {
+  .mobile-controls { display:grid; gap:6px; padding:6px 8px 8px; background:#101923 }
+  .next-spin { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
+  .next-spin button { touch-action:manipulation; font-size:clamp(12px,3.5vw,15px); min-height:42px; padding:4px; color:var(--tone); font-weight:650 }
+  [data-next=back] { --tone:var(--spin-back) }
+  [data-next=flat] { --tone:var(--spin-flat) }
+  [data-next=top] { --tone:var(--spin-top) }
+  .next-spin button[aria-pressed=true] { background:var(--tone); border-color:var(--tone); color:#101923 }
+  #touchpad {
+    display:grid; place-content:center; text-align:center; gap:4px;
+    height:clamp(110px,18dvh,170px); border:1px solid #486274; border-radius:12px;
+    background:radial-gradient(#324958 1px,transparent 1.25px) center/14px 14px,#192b39;
+    color:var(--muted); font-size:13px; touch-action:none; user-select:none;
+    -webkit-user-select:none; -webkit-touch-callout:none; overscroll-behavior:none;
+  }
+  #touchpad > * { pointer-events:none; text-shadow:0 1px 4px #101923 }
+  #touchpad strong { font-size:16px; color:var(--ink) }
+  #touchpad.pressed { border-color:var(--lime); background-color:#21393e }
+  .action-row button { font-size:13px; padding-inline:4px; line-height:1.1 }
+  .arena.is-immersive { grid-template: minmax(0,1fr) / minmax(0,640px); padding:4px 4px max(4px,env(safe-area-inset-bottom)) }
+  .arena.is-immersive .panel, .arena.is-immersive .turn, .arena.is-immersive .shot span { display:none }
+  .arena.is-immersive .score { min-height:36px }
+  .arena.is-immersive .team { padding:3px 6px }
+  .arena.is-immersive .shot { padding:2px 6px; white-space:nowrap; overflow:hidden }
+  .arena.is-immersive .shot strong { overflow:hidden; text-overflow:ellipsis; font-size:12px }
+  .arena.is-immersive .action-row { padding:3px 6px }
+  .arena.is-immersive #status { font-size:12px; line-height:1.2; height:36px; min-height:0; padding:3px 7px; overflow:auto }
+  .arena.is-immersive #fullscreen { max-width:105px }
+  .arena.is-immersive #touchpad { height:clamp(90px,17dvh,170px) }
+}
+@media (any-pointer:coarse) and (orientation:landscape) {
+  .arena.is-immersive { grid-template-columns:minmax(0,1100px) }
+  .arena.is-immersive .court {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(282px,39%);
+    grid-template-rows:auto auto minmax(0,1fr) auto auto;
+  }
+  .arena.is-immersive .table-space { grid-area:1/1/-1/2; min-width:0 }
+  .arena.is-immersive .court > :not(.table-space) { grid-column:2 }
+  .arena.is-immersive .mobile-controls { grid-template-rows:auto minmax(0,1fr); min-height:0 }
+  .arena.is-immersive #touchpad { height:100% }
+}

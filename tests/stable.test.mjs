@@ -20,11 +20,22 @@ test('stable root, modules and WebSocket are independent from dev',async t=>{
   const js=await (await get('/game.js')).text();
   assert.doesNotMatch(js,/paddle-view|stable.paddleView/);
   assert.match((await get('/shared/serve.mjs')).headers.get('content-type'),/javascript/);
+  assert.match(html,/id="createPair"/);
+  assert.match(html,/id="touchpad"/);
+  assert.match(js,/shared\/touchpad\.mjs/);
+  assert.match((await get('/shared/touchpad.mjs')).headers.get('content-type'),/javascript/);
   const ws=new WebSocket('ws://'+host+'/ws',{origin:'https://ttennis.arena76.top'});
   t.after(()=>ws.terminate());
   await once(ws,'open');
   ws.send('create');
   assert.equal(JSON.parse((await once(ws,'message'))[0]).players,1);
+  const pair=new WebSocket('ws://'+host+'/ws',{origin:'https://ttennis.arena76.top'});
+  t.after(()=>pair.terminate());
+  await once(pair,'open');
+  pair.send('doubles');
+  assert.equal(JSON.parse((await once(pair,'message'))[0]).doubles,true);
+  const {match}=JSON.parse((await once(pair,'message'))[0]);
+  assert.deepEqual(match.bots,[false,true,true,true]);
 });
 
 import {spawnSync} from 'node:child_process';
